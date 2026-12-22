@@ -6,6 +6,7 @@ which is why `best_match` is not supported.
 """
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -68,6 +69,7 @@ WEATHER = Endpoint(
         "wind_direction_10m": "wind_direction_deg",
         "precipitation_probability": "precip_probability_pct",
         "weather_code": "weather_code",
+        "is_day": "is_daylight",
     },
     required="wind_speed_10m",
 )
@@ -90,14 +92,25 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def attribution(
+    marine_model: str = DEFAULT_MARINE_MODEL, weather_model: str = DEFAULT_WEATHER_MODEL
+) -> str:
+    return (
+        f"Open-Meteo.com ({MARINE.models[marine_model]}, "
+        f"{WEATHER.models[weather_model]}), CC BY 4.0"
+    )
+
+
 class OpenMeteo:
     """Fetches forecasts, caching each model and point until a new run or a new local day."""
 
     def __init__(self, http: httpx.AsyncClient, now: Callable[[], datetime] = _utc_now) -> None:
         self._http = http
-        self._now = now
+        self.now = now
         self._runs: dict[tuple[str, str], tuple[datetime, _Run]] = {}
         self._series: dict[tuple[str, str, float, float, str], _Series] = {}
+        # One lock per cache key, so simultaneous requests share one upstream call.
+        self._locks: defaultdict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def forecast(
         self,
@@ -106,8 +119,12 @@ class OpenMeteo:
         step_hours: int = 3,
         marine_model: str = DEFAULT_MARINE_MODEL,
         weather_model: str = DEFAULT_WEATHER_MODEL,
+        include_past: bool = False,
     ) -> Forecast:
-        """Forecast for `days` local calendar days including today, without past steps."""
+        """Forecast for `days` local calendar days, starting from the current step today.
+
+        `include_past` starts from midnight instead.
+        """
         if not 1 <= days <= MAX_DAYS:
             raise ValueError(f"days must be between 1 and {MAX_DAYS}")
         if not 1 <= step_hours <= 24:
@@ -118,12 +135,12 @@ class OpenMeteo:
             self._get_series(WEATHER, weather_model, spot.location, spot.timezone),
         )
         tz = ZoneInfo(spot.timezone)
-        now = self._now()
+        now = self.now()
         last_day = now.astimezone(tz).date() + timedelta(days=days - 1)
         rows = []
         for time in sorted(marine.values.keys() & weather.values.keys()):
             local = time.astimezone(tz)
-            is_past = time <= now - timedelta(hours=step_hours)
+            is_past = not include_past and time <= now - timedelta(hours=step_hours)
             if is_past or local.date() > last_day or local.hour % step_hours:
                 continue
             swell, wind = marine.values[time], weather.values[time]
@@ -148,10 +165,7 @@ class OpenMeteo:
             model_run=ModelRuns(
                 marine=_localise(marine.run, tz), weather=_localise(weather.run, tz)
             ),
-            source=(
-                f"Open-Meteo.com ({MARINE.models[marine_model]}, "
-                f"{WEATHER.models[weather_model]}), CC BY 4.0"
-            ),
+            source=attribution(marine_model, weather_model),
             rows=rows,
         )
 
@@ -160,11 +174,17 @@ class OpenMeteo:
     ) -> _Series:
         if model not in endpoint.models:
             raise ValueError(f"unknown model {model!r}; choose from {', '.join(endpoint.models)}")
+        key = (endpoint.path, model, point.lat, point.lon, timezone)
+        async with self._locks[key]:
+            return await self._load_series(endpoint, model, point, timezone, key)
+
+    async def _load_series(
+        self, endpoint: Endpoint, model: str, point: Point, timezone: str, key: tuple
+    ) -> _Series:
         # The run must be read before the data. The other way round, a run
         # published in between would label old data as new.
         run = await self._get_run(endpoint, model)
-        start = self._now().astimezone(ZoneInfo(timezone)).date()
-        key = (endpoint.path, model, point.lat, point.lon, timezone)
+        start = self.now().astimezone(ZoneInfo(timezone)).date()
         cached = self._series.get(key)
         if cached and cached.start == start and cached.run.initialised_at == run.initialised_at:
             return cached
@@ -182,7 +202,7 @@ class OpenMeteo:
                 "end_date": (start + timedelta(days=MAX_DAYS - 1)).isoformat(),
             },
         )
-        fetched_at = self._now()
+        fetched_at = self.now()
         settling = fetched_at < run.available_at + SETTLE_TIME
         try:
             series = _Series(
@@ -210,8 +230,12 @@ class OpenMeteo:
 
     async def _get_run(self, endpoint: Endpoint, model: str) -> _Run:
         key = (endpoint.host, model)
+        async with self._locks[key]:
+            return await self._load_run(endpoint, model, key)
+
+    async def _load_run(self, endpoint: Endpoint, model: str, key: tuple) -> _Run:
         cached = self._runs.get(key)
-        if cached and self._now() < cached[0] + METADATA_TTL:
+        if cached and self.now() < cached[0] + METADATA_TTL:
             return cached[1]
         data = await self._get_json(f"{endpoint.host}/data/{model}/static/meta.json")
         try:
@@ -221,7 +245,7 @@ class OpenMeteo:
             )
         except (KeyError, TypeError) as exc:
             raise UpstreamError(f"no model run time in {model} metadata") from exc
-        self._runs[key] = (self._now(), run)
+        self._runs[key] = (self.now(), run)
         return run
 
     async def _get_json(self, url: str, params: dict[str, Any] | None = None) -> dict[str, Any]:

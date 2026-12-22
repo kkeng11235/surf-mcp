@@ -1,9 +1,12 @@
 """Response models. Units: metres, seconds, km/h, degrees true (direction it comes from)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel
+
+Window = Literal["dawn", "am", "pm", "any"]
 
 
 class WindClass(StrEnum):
@@ -61,6 +64,7 @@ class ForecastRow(BaseModel):
     wind_class: WindClass | None
     precip_probability_pct: float | None  # highest hourly value until the next row
     weather_code: int | None
+    is_daylight: bool | None
 
 
 class Forecast(BaseModel):
@@ -79,3 +83,73 @@ class ScoredRow(ForecastRow):
 class ScoredForecast(Forecast):
     profile: str
     rows: list[ScoredRow]
+
+
+class Range(BaseModel):
+    min: float
+    max: float
+
+
+class Session(BaseModel):
+    """Consecutive daylight hours at one spot with the same verdict."""
+
+    spot: str
+    name: str
+    start: datetime
+    end: datetime
+    verdict: Verdict
+    reason: str  # for the first hour
+    surf_height_m: Range
+    swell_period_s: Range
+    wind_classes: list[WindClass]
+    wind_speed_max_kmh: float
+    wind_gust_max_kmh: float | None
+    precip_probability_max_pct: float | None
+
+
+class SpotOutlook(BaseModel):
+    spot: str
+    name: str
+    status: Literal["ok", "closed", "error"]
+    detail: str = ""
+    # Daylight hours in the requested window with each verdict.
+    verdict_hours: dict[Verdict, int] = {}
+
+
+class BestSessions(BaseModel):
+    spot: list[str]
+    generated_at: datetime
+    profile: str
+    window: Window
+    model_run: dict[str, ModelRuns]  # by spot id; only spots with a forecast
+    source: str
+    total_sessions: int  # rows may be cut to the requested limit
+    rows: list[Session]
+    spots: list[SpotOutlook]
+
+
+class SpotAdvisory(BaseModel):
+    reason: str
+    effect: Literal["closed", "caution"]
+    until: date | None
+
+
+class SpotInfo(BaseModel):
+    spot: str
+    name: str
+    region: str
+    timezone: str
+    type: str
+    facing_deg: float
+    hazards: str
+    advisories: list[SpotAdvisory]
+
+
+class SpotList(BaseModel):
+    """Configured spots. No forecast is involved, so `spot` and `model_run` are null."""
+
+    spot: None = None
+    generated_at: datetime
+    model_run: None = None
+    source: str = "spot config"
+    rows: list[SpotInfo]

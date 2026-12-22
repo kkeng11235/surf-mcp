@@ -30,6 +30,7 @@ def row(**changes) -> ForecastRow:
         "wind_class": WindClass.OFFSHORE,
         "precip_probability_pct": 0,
         "weather_code": 1,
+        "is_daylight": True,
     }
     return ForecastRow(**(values | changes))
 

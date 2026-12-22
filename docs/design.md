@@ -92,11 +92,21 @@ If swell or wind data is missing, the verdict is `no_data` (unless the spot is c
 
 Class limits use mean wind speed. `gust_max` applies to gusts from any direction; if it is set and gust data is missing, the verdict is `no_data`. The example values (45 and 30 km/h) are guesses to tune.
 
+## Sessions
+
+`best_sessions` scores every hour and looks at daylight hours that haven't passed.
+
+- Windows: `dawn` is the first 3 daylight hours, `am` is daylight before noon, `pm` is daylight from noon, `any` is all daylight.
+- A session is a run of consecutive hours at one spot with the same verdict: `good`, `ok` or `marginal`.
+- Ranking: best verdict, then the sooner day (forecasts are more certain), then the longer session, then the earlier start.
+- A spot closed for the whole period is listed with the reason and not fetched. If one spot's forecast fails, it is listed as an error and the others are still ranked.
+- Tides aren't considered.
+
 ## Tools
 
-- `list_spots(region?)` → spots with facing, type, and active advisories.
+- `list_spots(region?)` → spots with facing, type, and active advisories. Region matching ignores case and macrons. No forecast is involved, so `spot` and `model_run` are null.
 - `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, surf height (as scored), wind speed/gust/dir, wind class, precip probability (highest hourly value until the next row), plus `generated_at`, `source`, and `model_run` for each of marine and weather (model, run time, fetch time, grid cell, `settling`).
-- `best_sessions(profile, days=7, spot_ids?, window="dawn|am|pm|any")` → ranked sessions with verdicts and reasons.
+- `best_sessions(profile, days=7, spot_ids?, window="dawn|am|pm|any", limit=10)` → ranked sessions with verdicts and reasons, `model_run` by spot, and for each spot the hours of each verdict, so an empty result is explained.
 - (later) `compare_models(spot_id)` → side-by-side models, to show uncertainty.
 
 ## Deployment
@@ -119,7 +129,7 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 
 1. (Done 2026-12-22) Fetch and normalise Open-Meteo marine and weather data for one spot; print a table (CLI). Confirm model run time is available.
 2. (Done 2026-12-22) Spot config, wind classification, scoring, with unit tests.
-3. MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
+3. (Done 2026-12-22) MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
 4. Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
 5. Switch the routine over; compare against surf-forecast and real sessions for two weeks; tune `size_factor` per spot.
 6. Tidy for publishing: licence, README, example config, CI.

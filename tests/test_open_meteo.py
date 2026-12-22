@@ -1,5 +1,4 @@
 import asyncio
-import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -9,53 +8,12 @@ import pytest
 from surf_mcp.cli import format_table
 from surf_mcp.profiles import load_profiles
 from surf_mcp.scoring import score_forecast
-from surf_mcp.sources import open_meteo
 from surf_mcp.sources.open_meteo import OpenMeteo, UpstreamError
 from surf_mcp.spots import load_spots
 
 ROOT = Path(__file__).parent.parent
-FIXTURES = Path(__file__).parent / "fixtures"
 SPOT = load_spots(ROOT / "config/spots.example.yaml")["paekakariki"]
 NOW = datetime(2026, 12, 22, 7, 0, tzinfo=UTC)  # 20:00 in Wellington
-
-
-def fixture(name: str) -> dict:
-    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
-
-
-class Upstream:
-    """Serves recorded responses and counts data requests."""
-
-    def __init__(self) -> None:
-        self.now = NOW
-        self.data_calls = 0
-        self.failures: list[httpx.Response | Exception] = []
-        self.bodies = {n: fixture(n) for n in ("marine", "weather", "marine_meta", "weather_meta")}
-
-    def handle(self, request: httpx.Request) -> httpx.Response:
-        if self.failures:
-            failure = self.failures.pop()
-            if isinstance(failure, Exception):
-                raise failure
-            return failure
-        kind = "marine" if request.url.host.startswith("marine") else "weather"
-        if request.url.path.endswith("meta.json"):
-            return httpx.Response(200, json=self.bodies[f"{kind}_meta"])
-        self.data_calls += 1
-        return httpx.Response(200, json=self.bodies[kind])
-
-    def client(self) -> OpenMeteo:
-        http = httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
-        return OpenMeteo(http, now=lambda: self.now)
-
-
-@pytest.fixture
-def upstream(monkeypatch) -> Upstream:
-    async def no_sleep(_):
-        pass
-
-    monkeypatch.setattr(open_meteo.asyncio, "sleep", no_sleep)
-    return Upstream()
 
 
 def get(client: OpenMeteo, **kwargs):

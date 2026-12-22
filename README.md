@@ -2,13 +2,13 @@
 
 A self-hosted MCP server that answers "is it worth surfing, and when?" for a configured set of surf spots, straight from open wave and weather model data. It does not scrape surf sites, so its forecasts are never stale.
 
-Status: **early development**. A command-line forecast works; the MCP server is not built yet. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
+Status: **early development**. The MCP server works locally over stdio; remote hosting is not built yet. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
 
 ## Why
 
 Scraping surf-forecast sites through an AI fetch tool can return cached copies that are days old. This server asks the wave and weather models directly on every call and reports the model run time, so staleness is always visible.
 
-## What it will do
+## What it does
 
 - `surf_forecast(spot, days)`: 3-hourly swell height, period and direction, wind speed, gusts and direction, an offshore/cross/onshore label for that spot, rain chance, and the model run time.
 - `best_sessions(profile, days, spots?)`: ranks upcoming sessions against a rider profile (e.g. an intermediate longboarder, or beginners learning).
@@ -37,6 +37,14 @@ uv run pytest
 ```
 
 Add `--profile beginners --profiles-config config/profiles.example.yaml` for a verdict on each row. `--json` prints the full response, and `--marine-model ncep_gfswave025` switches wave model. Without `--config`, spots are read from `$SURF_MCP_SPOTS` or `config/spots.yaml`; profiles use `$SURF_MCP_PROFILES` or `config/profiles.yaml`.
+
+## Use it in Claude Code
+
+Copy the two example configs to `config/spots.yaml` and `config/profiles.yaml`, edit them, then run this from the repo folder:
+
+```
+claude mcp add surf -- uv run --directory "/full/path/to/surf-mcp" surf-mcp
+```
 
 ## Deploy (planned)
 

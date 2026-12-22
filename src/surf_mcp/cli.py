@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +12,7 @@ import yaml
 from surf_mcp.models import Forecast, ModelRun, ScoredRow
 from surf_mcp.profiles import load_profiles
 from surf_mcp.scoring import score_forecast
+from surf_mcp.settings import profiles_path, spots_path
 from surf_mcp.sources.open_meteo import (
     DEFAULT_MARINE_MODEL,
     DEFAULT_WEATHER_MODEL,
@@ -99,13 +99,13 @@ def main() -> None:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path(os.environ.get("SURF_MCP_SPOTS", "config/spots.yaml")),
+        default=spots_path(),
         help="spots file (default: $SURF_MCP_SPOTS or config/spots.yaml)",
     )
     parser.add_argument(
         "--profiles-config",
         type=Path,
-        default=Path(os.environ.get("SURF_MCP_PROFILES", "config/profiles.yaml")),
+        default=profiles_path(),
         help="profiles file (default: $SURF_MCP_PROFILES or config/profiles.yaml)",
     )
     args = parser.parse_args()

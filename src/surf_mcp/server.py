@@ -1,0 +1,163 @@
+"""MCP tool definitions."""
+
+import logging
+import sys
+import unicodedata
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated
+from zoneinfo import ZoneInfo
+
+import httpx
+import yaml
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
+
+from surf_mcp import sessions
+from surf_mcp.models import BestSessions, Forecast, SpotAdvisory, SpotInfo, SpotList, Window
+from surf_mcp.profiles import Profile, load_profiles
+from surf_mcp.scoring import active_advisories
+from surf_mcp.settings import profiles_path, spots_path
+from surf_mcp.sources.open_meteo import (
+    DEFAULT_MARINE_MODEL,
+    DEFAULT_WEATHER_MODEL,
+    MARINE,
+    MAX_DAYS,
+    WEATHER,
+    OpenMeteo,
+    UpstreamError,
+)
+from surf_mcp.spots import Spot, load_spots
+
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+Days = Annotated[int, Field(ge=1, le=MAX_DAYS, description="Local calendar days, today included")]
+
+
+def create_server(
+    spots: Mapping[str, Spot], profiles: Mapping[str, Profile], client: OpenMeteo
+) -> MCPServer:
+    profile_list = "; ".join(f"{id_} ({p.description})" for id_, p in profiles.items())
+    server = MCPServer(
+        "surf-mcp",
+        instructions=(
+            "Surf forecasts and rule-based verdicts from open wave and weather models. "
+            "Report verdicts as given rather than re-scoring, and mention the model run time. "
+            "Units: metres, seconds, km/h; directions are where swell or wind comes from. "
+            f"Rider profiles: {profile_list}."
+        ),
+        log_level="WARNING",
+    )
+
+    @server.tool(annotations=READ_ONLY)
+    def list_spots(region: str | None = None) -> SpotList:
+        """List the configured surf spots and their active advisories, optionally by region."""
+        regions = sorted({spot.region for spot in spots.values()})
+        if region and _fold(region) not in map(_fold, regions):
+            raise ToolError(f"unknown region {region!r}; choose from {', '.join(regions)}")
+        return SpotList(
+            generated_at=client.now(),
+            rows=[
+                _spot_info(spot, client)
+                for spot in spots.values()
+                if not region or _fold(spot.region) == _fold(region)
+            ],
+        )
+
+    @server.tool(annotations=READ_ONLY)
+    async def surf_forecast(
+        spot_id: str,
+        days: Days = 3,
+        step_hours: Annotated[int, Field(ge=1, le=24)] = 3,
+        marine_model: Annotated[
+            str, Field(description=f"One of: {', '.join(MARINE.models)}")
+        ] = DEFAULT_MARINE_MODEL,
+        weather_model: Annotated[
+            str, Field(description=f"One of: {', '.join(WEATHER.models)}")
+        ] = DEFAULT_WEATHER_MODEL,
+    ) -> Forecast:
+        """Swell, wind and rain forecast for one spot, with no verdicts.
+
+        Use best_sessions to find out when it is worth surfing.
+        """
+        spot = _get(spots, "spot", spot_id)
+        with _tool_errors():
+            return await client.forecast(spot, days, step_hours, marine_model, weather_model)
+
+    @server.tool(annotations=READ_ONLY)
+    async def best_sessions(
+        profile: str,
+        days: Days = MAX_DAYS,
+        spot_ids: list[str] | None = None,
+        window: Annotated[
+            Window,
+            Field(description="dawn is the first 3 daylight hours; am and pm split at noon"),
+        ] = "any",
+        limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    ) -> BestSessions:
+        """Rank upcoming daylight sessions for a rider profile, best first.
+
+        Checks every configured spot unless spot_ids is given. No rows means nothing met
+        the profile's limits: verdict_hours for each spot shows why. Tides aren't considered.
+        """
+        rider = _get(profiles, "profile", profile)
+        chosen = [_get(spots, "spot", id_) for id_ in dict.fromkeys(spot_ids or spots)]
+        with _tool_errors():
+            return await sessions.best_sessions(client, chosen, profile, rider, days, window, limit)
+
+    return server
+
+
+def _spot_info(spot: Spot, client: OpenMeteo) -> SpotInfo:
+    today = client.now().astimezone(ZoneInfo(spot.timezone)).date()
+    return SpotInfo(
+        spot=spot.id,
+        name=spot.name,
+        region=spot.region,
+        timezone=spot.timezone,
+        type=spot.type,
+        facing_deg=spot.facing_deg,
+        hazards=spot.hazards,
+        advisories=[
+            SpotAdvisory(reason=a.reason, effect=a.effect, until=a.until)
+            for a in active_advisories(spot, today)
+        ],
+    )
+
+
+def _fold(text: str) -> str:
+    """Ignore case and macrons, so "kapiti" matches "Kāpiti"."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+
+
+def _get[T](items: Mapping[str, T], kind: str, item_id: str) -> T:
+    if item_id not in items:
+        raise ToolError(f"unknown {kind} {item_id!r}; choose from {', '.join(items)}")
+    return items[item_id]
+
+
+@contextmanager
+def _tool_errors() -> Iterator[None]:
+    """Show expected failures to the caller; the SDK hides the text of any other exception."""
+    try:
+        yield
+    except (UpstreamError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _load[T](load: Callable[[Path], T], path: Path) -> T:
+    try:
+        return load(path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        sys.exit(f"error: can't load {path}: {exc}")
+
+
+def main() -> None:
+    """Serve over stdio."""
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its request logs include coordinates
+    spots = _load(load_spots, spots_path())
+    profiles = _load(load_profiles, profiles_path())
+    create_server(spots, profiles, OpenMeteo(httpx.AsyncClient(timeout=15))).run("stdio")
