@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from surf_mcp.models import Forecast, ForecastRow, GridCell, ModelRun, ModelRuns
+from surf_mcp.scoring import classify_wind, surf_height
 from surf_mcp.spots import Point, Spot
 
 MAX_DAYS = 7
@@ -125,7 +126,21 @@ class OpenMeteo:
             is_past = time <= now - timedelta(hours=step_hours)
             if is_past or local.date() > last_day or local.hour % step_hours:
                 continue
-            rows.append(ForecastRow(time=local, **marine.values[time], **weather.values[time]))
+            swell, wind = marine.values[time], weather.values[time]
+            rain = _max_until_next_row(weather.values, time, step_hours)
+            rows.append(
+                ForecastRow(
+                    time=local,
+                    surf_height_m=surf_height(
+                        spot, swell["swell_height_m"], swell["swell_direction_deg"]
+                    ),
+                    wind_class=classify_wind(
+                        wind["wind_speed_kmh"], wind["wind_direction_deg"], spot.facing_deg
+                    ),
+                    **swell,
+                    **(wind | {"precip_probability_pct": rain}),
+                )
+            )
 
         return Forecast(
             spot=spot.id,
@@ -241,6 +256,15 @@ def _parse_hourly(endpoint: Endpoint, hourly: dict[str, list[Any]]) -> dict[date
     return {
         time: dict(zip(names, row, strict=True)) for time, *row in zip(times, *columns, strict=True)
     }
+
+
+def _max_until_next_row(
+    values: dict[datetime, dict], time: datetime, step_hours: int
+) -> float | None:
+    """Highest hourly rain chance from this row to the next, so steps can't hide rain."""
+    hours = (time + timedelta(hours=h) for h in range(step_hours + 1))
+    chances = [values[hour]["precip_probability_pct"] for hour in hours if hour in values]
+    return max((c for c in chances if c is not None), default=None)
 
 
 def _localise(run: ModelRun, tz: ZoneInfo) -> ModelRun:

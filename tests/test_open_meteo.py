@@ -7,6 +7,8 @@ import httpx
 import pytest
 
 from surf_mcp.cli import format_table
+from surf_mcp.profiles import load_profiles
+from surf_mcp.scoring import score_forecast
 from surf_mcp.sources import open_meteo
 from surf_mcp.sources.open_meteo import OpenMeteo, UpstreamError
 from surf_mcp.spots import load_spots
@@ -161,3 +163,21 @@ def test_rate_limit_is_not_retried():
 def test_rejects_bad_arguments(upstream, kwargs):
     with pytest.raises(ValueError):
         get(upstream.client(), **kwargs)
+
+
+def test_rain_between_rows_is_not_hidden(upstream):
+    hourly = upstream.bodies["weather"]["hourly"]
+    hourly["precipitation_probability"] = [0] * len(hourly["time"])
+    ten_pm = int(datetime(2026, 12, 22, 9, tzinfo=UTC).timestamp())
+    hourly["precipitation_probability"][hourly["time"].index(ten_pm)] = 80
+    rows = get(upstream.client(), days=2).rows
+    assert [r.precip_probability_pct for r in rows[:3]] == [0, 80, 0]
+
+
+def test_rows_are_scored_for_a_profile(upstream):
+    profile = load_profiles(ROOT / "config/profiles.example.yaml")["beginners"]
+    forecast = score_forecast(SPOT, "beginners", profile, get(upstream.client()))
+    assert forecast.profile == "beginners"
+    assert forecast.model_run.marine.model == "meteofrance_wave"
+    assert all(row.reason for row in forecast.rows)
+    assert f"{forecast.rows[0].verdict}: " in format_table(SPOT, forecast)

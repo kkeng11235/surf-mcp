@@ -37,6 +37,7 @@ class Spot(_Config):
     facing_deg: Degrees
     swell_window: tuple[Degrees, Degrees]
     size_factor: float = Field(default=1.0, gt=0)
+    out_of_window_factor: float = Field(default=0.3, ge=0, le=1)
     type: Literal["beach", "reef", "point"]
     hazards: str = ""
     advisories: list[Advisory] = []

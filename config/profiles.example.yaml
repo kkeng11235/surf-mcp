@@ -9,18 +9,20 @@ profiles:
     wind_kmh:
       any_direction_max: 15
       offshore_max: 28          # offshore or cross-offshore
+      gust_max: 45              # optional, any direction; a guess to tune
     worth_a_look:               # small but clean long-period swell
       height_m: { min: 0.9, max: 1.0 }
       period_s: { min: 12 }
-      wind: offshore_light
+      wind: offshore_light    # offshore or cross-offshore, up to any_direction_max
 
   beginners:
     description: Learning, whitewater and small green waves
-    height_m: { ideal_min: 0.3, ideal_max: 0.6, hard_max: 0.9 }
+    height_m: { min: 0.3, ideal_max: 0.6, hard_max: 0.9 }
     period_s: { min: 5 }
     wind_kmh:
       any_direction_max: 15
       offshore_max: 20
+      gust_max: 30
     weather:
       rain_probability_max: 30
-      no_warnings: true
+      no_warnings: true       # not enforced yet: no warnings source

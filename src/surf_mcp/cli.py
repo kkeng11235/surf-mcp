@@ -1,15 +1,18 @@
-"""Print a forecast for one configured spot."""
+"""Print a forecast for one configured spot, optionally scored for a rider profile."""
 
 import argparse
 import asyncio
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 import yaml
 
-from surf_mcp.models import Forecast, ModelRun
+from surf_mcp.models import Forecast, ModelRun, ScoredRow
+from surf_mcp.profiles import load_profiles
+from surf_mcp.scoring import score_forecast
 from surf_mcp.sources.open_meteo import (
     DEFAULT_MARINE_MODEL,
     DEFAULT_WEATHER_MODEL,
@@ -42,16 +45,17 @@ def format_table(spot: Spot, forecast: Forecast) -> str:
         _run_line("Weather", forecast.model_run.weather),
         "",
         (
-            f"{'time':<16} {'swell m':>7} {'per s':>5} {'dir':>4} {'comb m':>6} "
-            f"{'wind':>5} {'gust':>5} {'dir':>4} {'rain%':>5}"
+            f"{'time':<16} {'surf m':>6} {'swell m':>7} {'per s':>5} {'dir':>4} {'comb m':>6} "
+            f"{'wind':>5} {'gust':>5} {'dir':>4} {'class':<14} {'rain%':>5}"
         ),
     ]
     lines += [
-        f"{row.time:%a %d %b %H:%M} {_num(row.swell_height_m, 1):>7} "
+        f"{row.time:%a %d %b %H:%M} {_num(row.surf_height_m, 1):>6} {_num(row.swell_height_m, 1):>7} "
         f"{_num(row.swell_period_s):>5} {_num(row.swell_direction_deg):>4} "
         f"{_num(row.combined_height_m, 1):>6} {_num(row.wind_speed_kmh):>5} "
         f"{_num(row.wind_gust_kmh):>5} {_num(row.wind_direction_deg):>4} "
-        f"{_num(row.precip_probability_pct):>5}"
+        f"{row.wind_class or '-':<14} {_num(row.precip_probability_pct):>5}"
+        + (f"  {row.verdict}: {row.reason}" if isinstance(row, ScoredRow) else "")
         for row in forecast.rows
     ]
     return "\n".join([*lines, "", f"Source: {forecast.source}"])
@@ -64,6 +68,25 @@ async def _fetch(spot: Spot, args: argparse.Namespace) -> Forecast:
         )
 
 
+def _pick[T](
+    parser: argparse.ArgumentParser,
+    load: Callable[[Path], dict[str, T]],
+    path: Path,
+    kind: str,
+    item_id: str,
+) -> T:
+    """Load a config file and return one item, or exit with a usage error."""
+    try:
+        items = load(path)
+    except FileNotFoundError:
+        parser.error(f"{path} not found; copy config/{kind}s.example.yaml or pass its path")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        parser.error(f"invalid {kind}s file {path}: {exc}")
+    if item_id not in items:
+        parser.error(f"unknown {kind} {item_id!r}; choose from {', '.join(items)}")
+    return items[item_id]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spot", help="spot id from the config file")
@@ -71,6 +94,7 @@ def main() -> None:
     parser.add_argument("--step-hours", type=int, choices=(1, 3, 6), default=3)
     parser.add_argument("--marine-model", choices=MARINE.models, default=DEFAULT_MARINE_MODEL)
     parser.add_argument("--weather-model", choices=WEATHER.models, default=DEFAULT_WEATHER_MODEL)
+    parser.add_argument("--profile", help="rider profile id to score each row for")
     parser.add_argument("--json", action="store_true", help="print the full response as JSON")
     parser.add_argument(
         "--config",
@@ -78,21 +102,23 @@ def main() -> None:
         default=Path(os.environ.get("SURF_MCP_SPOTS", "config/spots.yaml")),
         help="spots file (default: $SURF_MCP_SPOTS or config/spots.yaml)",
     )
+    parser.add_argument(
+        "--profiles-config",
+        type=Path,
+        default=Path(os.environ.get("SURF_MCP_PROFILES", "config/profiles.yaml")),
+        help="profiles file (default: $SURF_MCP_PROFILES or config/profiles.yaml)",
+    )
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # Windows pipes default to a legacy code page
 
-    try:
-        spots = load_spots(args.config)
-    except FileNotFoundError:
-        parser.error(f"{args.config} not found; copy config/spots.example.yaml or pass --config")
-    except (OSError, ValueError, yaml.YAMLError) as exc:
-        parser.error(f"invalid spots file {args.config}: {exc}")
-    if args.spot not in spots:
-        parser.error(f"unknown spot {args.spot!r}; choose from {', '.join(spots)}")
-
-    spot = spots[args.spot]
+    spot = _pick(parser, load_spots, args.config, "spot", args.spot)
+    profile = None
+    if args.profile:
+        profile = _pick(parser, load_profiles, args.profiles_config, "profile", args.profile)
     try:
         forecast = asyncio.run(_fetch(spot, args))
     except UpstreamError as exc:
         sys.exit(f"error: {exc}")
+    if profile:
+        forecast = score_forecast(spot, args.profile, profile, forecast)
     print(forecast.model_dump_json(indent=2) if args.json else format_table(spot, forecast))

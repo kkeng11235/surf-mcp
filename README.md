@@ -36,7 +36,7 @@ uv run surf-forecast paekakariki --config config/spots.example.yaml
 uv run pytest
 ```
 
-`--json` prints the full response, and `--marine-model ncep_gfswave025` switches wave model. Without `--config`, spots are read from `$SURF_MCP_SPOTS` or `config/spots.yaml`.
+Add `--profile beginners --profiles-config config/profiles.example.yaml` for a verdict on each row. `--json` prints the full response, and `--marine-model ncep_gfswave025` switches wave model. Without `--config`, spots are read from `$SURF_MCP_SPOTS` or `config/spots.yaml`; profiles use `$SURF_MCP_PROFILES` or `config/profiles.yaml`.
 
 ## Deploy (planned)
 

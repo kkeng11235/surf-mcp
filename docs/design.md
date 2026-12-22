@@ -52,7 +52,7 @@ Each spot in `config/spots.yaml`:
 - `model_point`: lat/lon in open water used for the marine query
 - `facing_deg`: direction the beach faces (wave travel *toward* the beach comes from this direction). Offshore wind = wind *from* `facing_deg + 180`.
 - `swell_window`: `[min_deg, max_deg]` of swell directions that reach the break; outside it, height is multiplied by `out_of_window_factor`. The window runs clockwise from min to max, so it may cross north (e.g. `[300, 60]`).
-- `out_of_window_factor`: default 0.3, a starting guess to tune from sessions (added in milestone 2).
+- `out_of_window_factor`: default 0.3, a starting guess to tune from sessions.
 - `size_factor`: multiplier from model height to typical breaking height (starts at 1.0, tuned from sessions).
 - `type`: beach / reef / point; `hazards`: free text (rips, rocks).
 - `advisories[]`: optional, with `from`, `until` (nullable), `reason`, `effect: closed|caution`. Closed spots are excluded from recommendations but still listed.
@@ -75,23 +75,27 @@ Example profiles:
 - `intermediate_longboard`: height 1.0–1.8 m (hard max 2.0), period ≥ 7 s, wind ≤ 15 km/h any direction or offshore/cross-off ≤ 28 km/h. 0.9–1.0 m at ≥ 12 s with light offshore = "worth a look".
 - `beginners`: height 0.3–0.6 m ideal, hard max 0.9 m; wind ≤ 15 km/h (offshore up to 20 OK); rain probability ≤ 30%; avoid period < 5 s.
 
-Size rules use **swell** height and period. Height is swell height × `size_factor`, and × `out_of_window_factor` when the swell is outside the window. Combined height is reported alongside but not scored.
+Size rules use **swell** height and period. Surf height is swell height × `size_factor`, and × `out_of_window_factor` when the swell is outside the window. Combined height is reported alongside but not scored.
 
 Each verdict has a one-line reason. The first match wins:
 
 1. `closed`: an active advisory closes the spot.
 2. `too_big`: height above `hard_max`.
-3. `blown_out`: wind above the limit for its class (`offshore_max` for offshore and cross-offshore, otherwise `any_direction_max`).
-4. `marginal`: matches the profile's `worth_a_look` rule.
-5. `skip`: height below the profile minimum (`min` or `ideal_min`), or period below its minimum.
+3. `blown_out`: wind above the limit for its class (`offshore_max` for offshore and cross-offshore, otherwise `any_direction_max`), or gusts above the optional `gust_max`.
+4. `marginal`: height or period is below the profile minimum, but the `worth_a_look` rule matches. Its `offshore_light` wind means glassy, offshore or cross-offshore, up to `any_direction_max`.
+5. `skip`: height or period is below the profile minimum.
 6. `marginal`: size and wind pass, but a weather limit such as rain probability fails.
 7. `ok`: height above `ideal_max`, up to `hard_max`.
 8. `good`: everything within limits.
 
+If swell or wind data is missing, the verdict is `no_data` (unless the spot is closed). Unknown rain chance counts as failing a rain limit. Caution advisories are added to the reason. For profiles with `no_warnings`, the reason says warnings weren't checked.
+
+Class limits use mean wind speed. `gust_max` applies to gusts from any direction; if it is set and gust data is missing, the verdict is `no_data`. The example values (45 and 30 km/h) are guesses to tune.
+
 ## Tools
 
 - `list_spots(region?)` → spots with facing, type, and active advisories.
-- `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, swell height adjusted by `size_factor`, wind speed/gust/dir, wind class, precip probability, plus `generated_at`, `source`, and `model_run` for each of marine and weather (model, run time, fetch time, grid cell, `settling`).
+- `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, surf height (as scored), wind speed/gust/dir, wind class, precip probability (highest hourly value until the next row), plus `generated_at`, `source`, and `model_run` for each of marine and weather (model, run time, fetch time, grid cell, `settling`).
 - `best_sessions(profile, days=7, spot_ids?, window="dawn|am|pm|any")` → ranked sessions with verdicts and reasons.
 - (later) `compare_models(spot_id)` → side-by-side models, to show uncertainty.
 
@@ -114,7 +118,7 @@ Each verdict has a one-line reason. The first match wins:
 ## Milestones
 
 1. (Done 2026-12-22) Fetch and normalise Open-Meteo marine and weather data for one spot; print a table (CLI). Confirm model run time is available.
-2. Spot config, wind classification, scoring, with unit tests.
+2. (Done 2026-12-22) Spot config, wind classification, scoring, with unit tests.
 3. MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
 4. Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
 5. Switch the routine over; compare against surf-forecast and real sessions for two weeks; tune `size_factor` per spot.
