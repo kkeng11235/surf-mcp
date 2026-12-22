@@ -1,0 +1,32 @@
+# surf-mcp
+
+A self-hosted MCP server that answers "is it worth surfing, and when?" for a configured set of surf spots, straight from open wave and weather model data. It does not scrape surf sites, so its forecasts are never stale.
+
+Status: **scaffold / design stage**. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
+
+## Why
+
+Scraping surf-forecast sites through an AI fetch tool can return cached copies that are days old. This server asks the wave and weather models directly on every call and reports the model run time, so staleness is always visible.
+
+## What it will do
+
+- `surf_forecast(spot, days)`: 3-hourly swell height, period and direction, wind speed, gusts and direction, an offshore/cross/onshore label for that spot, rain chance, and the model run time.
+- `best_sessions(profile, days, spots?)`: ranks upcoming sessions against a rider profile (e.g. an intermediate longboarder, or beginners learning).
+- `list_spots()`: the configured spots, with any active advisories (e.g. a shark warning closing a beach).
+
+## Data sources
+
+- [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api): swell and wave models (ECMWF WAM, GFS-Wave, MFWAM and others). Free for non-commercial use, no key needed.
+- [Open-Meteo Forecast API](https://open-meteo.com/en/docs): wind, gusts and precipitation.
+- Possibly later: NOAA GFS-Wave (WAVEWATCH III) direct, tides, and nearshore buoys.
+
+Open-Meteo's free tier is **non-commercial only**. Publishing this in a paid or commercial app needs an Open-Meteo commercial plan or a different source. See `docs/design.md` → "Publishing".
+
+## Configuration
+
+- `config/spots.example.yaml`: spot definitions (coordinates, beach facing, exposure, correction factor). Copy it to `config/spots.yaml` for your own spots; the real one is gitignored.
+- `config/profiles.example.yaml`: rider profiles and their limits.
+
+## Deploy (planned)
+
+A Docker container behind HTTPS (e.g. Caddy or Traefik), added to Claude as a custom connector over Streamable HTTP. See `docs/design.md` → "Deployment".

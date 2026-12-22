@@ -1,0 +1,78 @@
+# Example spot config. Copy to config/spots.yaml (gitignored) and edit.
+# Coordinates are approximate and must be checked on a map before use.
+# model_point should sit in open water a little offshore, so the marine grid
+# cell isn't land-masked.
+# facing_deg = compass direction the beach faces (toward the open sea).
+
+spots:
+  - id: lyall-bay
+    name: Lyall Bay
+    region: Wellington
+    timezone: Pacific/Auckland
+    location: { lat: -41.330, lon: 174.797 }
+    model_point: { lat: -41.360, lon: 174.800 }   # verify
+    facing_deg: 180
+    swell_window: [135, 235]
+    size_factor: 1.0
+    type: beach
+    hazards: rips near the airport end
+    advisories: []
+
+  - id: paekakariki
+    name: Paekākāriki
+    region: Kāpiti
+    timezone: Pacific/Auckland
+    location: { lat: -40.985, lon: 174.948 }
+    model_point: { lat: -40.990, lon: 174.900 }   # verify; Kāpiti Island shadow
+    facing_deg: 270
+    swell_window: [200, 320]
+    size_factor: 1.0
+    type: beach
+    hazards: ""
+    advisories: []
+
+  - id: otaki-beach
+    name: Otaki Beach
+    region: Kāpiti
+    timezone: Pacific/Auckland
+    location: { lat: -40.757, lon: 175.118 }
+    model_point: { lat: -40.760, lon: 175.060 }   # verify
+    facing_deg: 285
+    swell_window: [210, 330]
+    size_factor: 1.0
+    type: beach
+    hazards: river mouth currents
+    advisories: []
+
+  - id: titahi-bay
+    name: Tītahi Bay
+    region: Porirua
+    timezone: Pacific/Auckland
+    location: { lat: -41.103, lon: 174.832 }
+    model_point: { lat: -41.100, lon: 174.790 }   # verify
+    facing_deg: 265
+    swell_window: [200, 310]
+    size_factor: 1.0
+    type: beach
+    hazards: ""
+    advisories:
+      - reason: GWRC heightened shark risk, whale carcass at Whitireia Park (3 km zone)
+        from: 2026-12-15
+        until: null
+        effect: closed
+
+  - id: castlepoint-beach
+    name: Castlepoint Beach
+    region: Wairarapa
+    timezone: Pacific/Auckland
+    location: { lat: -40.900, lon: 176.215 }      # verify
+    model_point: { lat: -40.910, lon: 176.260 }   # verify
+    facing_deg: 110
+    swell_window: [45, 180]
+    size_factor: 1.0
+    type: beach
+    hazards: ""
+    advisories: []
+
+  # TODO: add The Gap (Castlepoint), Windies (Ngawi) and White Rock once
+  # coordinates and facing are checked on a map.

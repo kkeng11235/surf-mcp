@@ -1,0 +1,14 @@
+# Personal config
+config/spots.yaml
+config/profiles.yaml
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/

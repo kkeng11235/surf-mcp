@@ -1,0 +1,26 @@
+# Rider profiles. Copy to config/profiles.yaml (gitignored) and edit.
+# Heights in metres, periods in seconds, wind in km/h, rain as probability %.
+
+profiles:
+  intermediate_longboard:
+    description: Beginner-to-intermediate on a 9'0" high-volume longboard
+    height_m: { min: 1.0, ideal_max: 1.8, hard_max: 2.0 }
+    period_s: { min: 7 }
+    wind_kmh:
+      any_direction_max: 15
+      offshore_max: 28          # offshore or cross-offshore
+    worth_a_look:               # small but clean long-period swell
+      height_m: { min: 0.9, max: 1.0 }
+      period_s: { min: 12 }
+      wind: offshore_light
+
+  beginners:
+    description: Learning, whitewater and small green waves
+    height_m: { ideal_min: 0.3, ideal_max: 0.6, hard_max: 0.9 }
+    period_s: { min: 5 }
+    wind_kmh:
+      any_direction_max: 15
+      offshore_max: 20
+    weather:
+      rain_probability_max: 30
+      no_warnings: true
