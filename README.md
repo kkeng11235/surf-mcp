@@ -2,7 +2,7 @@
 
 A self-hosted MCP server that answers "is it worth surfing, and when?" for a configured set of surf spots, straight from open wave and weather model data. It does not scrape surf sites, so its forecasts are never stale.
 
-Status: **early development**. The MCP server works locally over stdio; remote hosting is not built yet. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
+Status: **early development**. The MCP server works locally over stdio, and can be self-hosted over HTTPS. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
 
 ## Why
 
@@ -43,9 +43,9 @@ Add `--profile beginners --profiles-config config/profiles.example.yaml` for a v
 Copy the two example configs to `config/spots.yaml` and `config/profiles.yaml`, edit them, then run this from the repo folder:
 
 ```
-claude mcp add surf -- uv run --directory "/full/path/to/surf-mcp" surf-mcp
+claude mcp add surf -- uv run --directory "/full/path/to/surf-mcp" python -m surf_mcp
 ```
 
-## Deploy (planned)
+## Deploy
 
-A Docker container behind HTTPS (e.g. Caddy or Traefik), added to Claude as a custom connector over Streamable HTTP. See `docs/design.md` → "Deployment".
+Run it in Docker behind HTTPS and add it to Claude as a custom connector: see [docs/deploy.md](docs/deploy.md).

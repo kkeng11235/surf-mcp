@@ -1,0 +1,7 @@
+# Allow only what the build needs, so personal config and .env can't get in.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+**/__pycache__

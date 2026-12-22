@@ -1,6 +1,8 @@
 """MCP tool definitions."""
 
+import argparse
 import logging
+import os
 import sys
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
@@ -10,6 +12,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 import httpx
+import uvicorn
 import yaml
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -17,6 +20,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from surf_mcp import sessions
+from surf_mcp.http import create_app
 from surf_mcp.models import BestSessions, Forecast, SpotAdvisory, SpotInfo, SpotList, Window
 from surf_mcp.profiles import Profile, load_profiles
 from surf_mcp.scoring import active_advisories
@@ -156,8 +160,27 @@ def _load[T](load: Callable[[Path], T], path: Path) -> T:
 
 
 def main() -> None:
-    """Serve over stdio."""
+    parser = argparse.ArgumentParser(description="Serve surf forecasts over MCP.")
+    parser.add_argument(
+        "--http",
+        action="store_true",
+        help="serve Streamable HTTP instead of stdio; needs SURF_MCP_TOKEN and SURF_MCP_HOST",
+    )
+    parser.add_argument("--bind", default="127.0.0.1", help="HTTP address (default: %(default)s)")
+    parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: %(default)s)")
+    args = parser.parse_args()
+
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its request logs include coordinates
     spots = _load(load_spots, spots_path())
     profiles = _load(load_profiles, profiles_path())
-    create_server(spots, profiles, OpenMeteo(httpx.AsyncClient(timeout=15))).run("stdio")
+    server = create_server(spots, profiles, OpenMeteo(httpx.AsyncClient(timeout=15)))
+    if not args.http:
+        server.run("stdio")
+        return
+    try:
+        app = create_app(
+            server, os.environ.get("SURF_MCP_TOKEN", ""), os.environ.get("SURF_MCP_HOST", "")
+        )
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")
+    uvicorn.run(app, host=args.bind, port=args.port, proxy_headers=False, server_header=False)

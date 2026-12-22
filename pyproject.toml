@@ -9,7 +9,9 @@ dependencies = [
     "mcp>=2.4,<3",
     "pydantic>=2.7,<3",
     "pyyaml>=6,<7",
+    "starlette>=1.11.2",
     "tzdata",  # Windows and slim containers have no system timezone database
+    "uvicorn>=0.58.0",
 ]
 
 [project.scripts]

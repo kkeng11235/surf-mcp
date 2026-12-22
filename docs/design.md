@@ -111,11 +111,15 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 
 ## Deployment
 
-- Docker image; Streamable HTTP transport on an internal port.
-- Reverse proxy with TLS (Caddy or Traefik) on a public hostname.
-- Auth: start with a bearer token, not a secret URL path, because paths end up in logs. Move to OAuth before sharing more widely, since Claude custom connectors support OAuth.
+Steps are in `docs/deploy.md`.
+
+- Docker image; Streamable HTTP transport on an internal port. It is stateless, because every tool call stands alone.
+- Reverse proxy with TLS on a public hostname. Caddy is included but optional, for hosts that already run a proxy.
+- Auth: one bearer token, not a secret URL path, because paths end up in logs. Claude custom connectors accept it as an "API key" sign-in (checked 2026-12-23). Everyone with the token has the same access, so move to OAuth before sharing more widely.
+- Requests are refused if the `Host` isn't the configured hostname, or if an `Origin` is sent that isn't `https://claude.ai`.
+- The container runs as a non-root user with a read-only filesystem. Config is mounted, never built into the image.
 - Cache: in-memory TTL keyed by (endpoint, model, point, run); optional Redis later.
-- Health endpoint and basic request logging (no PII).
+- `/healthz` is open and returns only `ok`. Request logs hold path and status, with no token or coordinates.
 - Add to Claude as a custom connector, then point the surf-outlook routine at it, keeping surf-forecast.com as a fallback during the comparison period.
 
 ## Publishing
@@ -130,7 +134,7 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 1. (Done 2026-12-22) Fetch and normalise Open-Meteo marine and weather data for one spot; print a table (CLI). Confirm model run time is available.
 2. (Done 2026-12-22) Spot config, wind classification, scoring, with unit tests.
 3. (Done 2026-12-22) MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
-4. Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
+4. (Built 2026-12-23, not yet deployed) Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
 5. Switch the routine over; compare against surf-forecast and real sessions for two weeks; tune `size_factor` per spot.
 6. Tidy for publishing: licence, README, example config, CI.
 
@@ -140,3 +144,4 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 - 2026-12-22: Personal spots and profiles stay in gitignored config; committed examples use generic public beaches.
 - 2026-12-22: Score on swell height and period, not combined height.
 - 2026-12-22: Use named models only (`meteofrance_wave`, `ecmwf_ifs` by default), because `best_match` hides the model run.
+- 2026-12-23: Use a static bearer token for the hosted server. OAuth waits until there is more than one user.

@@ -1,0 +1,37 @@
+services:
+  surf-mcp:
+    build: .
+    restart: unless-stopped
+    environment:
+      SURF_MCP_TOKEN: ${SURF_MCP_TOKEN:?set it in .env}
+      SURF_MCP_HOST: ${SURF_MCP_HOST:?set it in .env}
+    volumes:
+      - ./config:/config:ro
+    ports:
+      - 127.0.0.1:8000:8000 # for a reverse proxy running on the host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  # Only started with `--profile caddy`. Skip it if you already run a reverse proxy.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    depends_on: [surf-mcp]
+    environment:
+      SURF_MCP_HOST: ${SURF_MCP_HOST:?set it in .env}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:
