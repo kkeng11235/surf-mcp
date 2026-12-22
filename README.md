@@ -2,7 +2,7 @@
 
 A self-hosted MCP server that answers "is it worth surfing, and when?" for a configured set of surf spots, straight from open wave and weather model data. It does not scrape surf sites, so its forecasts are never stale.
 
-Status: **scaffold / design stage**. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
+Status: **early development**. A command-line forecast works; the MCP server is not built yet. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
 
 ## Why
 
@@ -16,7 +16,7 @@ Scraping surf-forecast sites through an AI fetch tool can return cached copies t
 
 ## Data sources
 
-- [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api): swell and wave models (ECMWF WAM, GFS-Wave, MFWAM and others). Free for non-commercial use, no key needed.
+- [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api): swell and wave models (MeteoFrance MFWAM and GFS-Wave). Free for non-commercial use, no key needed.
 - [Open-Meteo Forecast API](https://open-meteo.com/en/docs): wind, gusts and precipitation.
 - Possibly later: NOAA GFS-Wave (WAVEWATCH III) direct, tides, and nearshore buoys.
 
@@ -26,6 +26,17 @@ Open-Meteo's free tier is **non-commercial only**. Publishing this in a paid or 
 
 - `config/spots.example.yaml`: spot definitions (coordinates, beach facing, exposure, correction factor). Copy it to `config/spots.yaml` for your own spots; the real one is gitignored.
 - `config/profiles.example.yaml`: rider profiles and their limits.
+
+## Try it
+
+Needs [uv](https://docs.astral.sh/uv/).
+
+```
+uv run surf-forecast paekakariki --config config/spots.example.yaml
+uv run pytest
+```
+
+`--json` prints the full response, and `--marine-model ncep_gfswave025` switches wave model. Without `--config`, spots are read from `$SURF_MCP_SPOTS` or `config/spots.yaml`.
 
 ## Deploy (planned)
 

@@ -22,15 +22,26 @@ Claude's cloud sandbox only reaches an allowlist of hosts, and `marine-api.open-
 
 | Need | Source | Notes |
 |---|---|---|
-| Swell height, period, direction; wind-wave; combined wave | Open-Meteo Marine API | Multiple models selectable (`ecmwf_wam025`, `gfs_wave025`, `meteofrance_wave`, `best_match`). Grid roughly 5–25 km. Free, non-commercial. |
-| Wind speed, gusts, direction; precipitation probability; weather code | Open-Meteo Forecast API | Can pick models; NZ coverage via ECMWF / GFS / ICON. |
-| Model run time | Open-Meteo response metadata / model update API | Must be surfaced in every response. |
+| Swell height, period, direction; wind-wave; combined wave | Open-Meteo Marine API | Default `meteofrance_wave` (about 8 km, 3-hourly, new run every 12 h); alternative `ncep_gfswave025` (about 25 km, hourly, every 6 h). The ECMWF wave models (`ecmwf_wam`, `ecmwf_wam025`) returned combined height only, no swell, when checked on 2026-12-22. Free, non-commercial. |
+| Wind speed, gusts, direction; precipitation probability; weather code | Open-Meteo Forecast API | Default `ecmwf_ifs` (hourly, new run every 6 h). GFS and ICON also cover NZ. |
+| Model run time | Open-Meteo metadata API: `/data/<model>/static/meta.json` on the same host as the forecast | Must be surfaced in every response. See "Model run time". |
 | Tides (later) | TBD: LINZ tide predictions for NZ; WorldTides or similar for elsewhere | Check licensing. |
 | Raw WW3 (later, optional) | NOAA NOMADS GFS-Wave GRIB | Fallback / cross-check if Open-Meteo is down. Heavier. |
 
 Open questions:
-- Which wave model performs best for Cook Strait and the Kāpiti coast? Compare ECMWF WAM vs GFS-Wave against real sessions for two weeks.
-- Open-Meteo marine grid cells near the coast may be land-masked. Each spot needs a `model_point` (lat/lon slightly offshore) separate from the beach location.
+- Which wave model performs best for Cook Strait and the Kāpiti coast? Compare MeteoFrance MFWAM vs GFS-Wave against real sessions for two weeks. They can differ enough to change a verdict.
+- Open-Meteo marine grid cells near the coast may be land-masked. Each spot needs a `model_point` (lat/lon slightly offshore) separate from the beach location. All five example points returned swell data on 2026-12-22, but still need checking on a map.
+- The `beginners` profile has `no_warnings: true`, but no weather-warning source has been chosen.
+
+## Model run time
+
+Forecast responses don't include the model run, so it is read from the model's metadata before the data is fetched.
+
+- Only named models are supported. `best_match` doesn't say which model it used, so its run time can't be reported.
+- Open-Meteo's servers can take about 10 minutes to all receive a new run. A forecast fetched in that window is marked `settling: true` and not cached, because it may still be the previous run.
+- Marine and weather data come from different models, so each has its own run time.
+- The run time applies to the named model. Rain probability may come from a related ensemble run, which Open-Meteo doesn't identify.
+- Forecasts are cached per model and requested point until a new run or a new local day. Metadata is cached for 5 minutes.
 
 ## Spot model
 
@@ -40,7 +51,8 @@ Each spot in `config/spots.yaml`:
 - `location`: beach lat/lon (for display and weather)
 - `model_point`: lat/lon in open water used for the marine query
 - `facing_deg`: direction the beach faces (wave travel *toward* the beach comes from this direction). Offshore wind = wind *from* `facing_deg + 180`.
-- `swell_window`: `[min_deg, max_deg]` of swell directions that reach the break; outside it, scale height down hard.
+- `swell_window`: `[min_deg, max_deg]` of swell directions that reach the break; outside it, height is multiplied by `out_of_window_factor`. The window runs clockwise from min to max, so it may cross north (e.g. `[300, 60]`).
+- `out_of_window_factor`: default 0.3, a starting guess to tune from sessions (added in milestone 2).
 - `size_factor`: multiplier from model height to typical breaking height (starts at 1.0, tuned from sessions).
 - `type`: beach / reef / point; `hazards`: free text (rips, rocks).
 - `advisories[]`: optional, with `from`, `until` (nullable), `reason`, `effect: closed|caution`. Closed spots are excluded from recommendations but still listed.
@@ -49,9 +61,9 @@ Each spot in `config/spots.yaml`:
 
 Angle between wind-from direction and offshore direction (`facing_deg + 180`):
 - ≤ 45° → offshore
-- 45–80° → cross-offshore
-- 80–100° → cross
-- 100–135° → cross-onshore
+- > 45° to 80° → cross-offshore
+- > 80° to 100° → cross
+- > 100° to 135° → cross-onshore
 - > 135° → onshore
 - speed < 5 km/h → glassy, whatever the direction
 
@@ -60,15 +72,26 @@ Angle between wind-from direction and offshore direction (`facing_deg + 180`):
 Profiles (`config/profiles.yaml`) define limits; verdict rules are code.
 
 Example profiles:
-- `intermediate_longboard`: height 1.0–1.8 m (hard max 2.0), period ≥ 7 s, wind < 15 km/h any direction or offshore/cross-off < 25–30 km/h. 0.9–1.0 m at ≥ 12 s with light offshore = "worth a look".
-- `beginners`: height 0.3–0.6 m ideal, hard max 0.9 m; wind < 15 km/h (offshore up to 20 OK); rain probability ≤ 30%; avoid period < 5 s.
+- `intermediate_longboard`: height 1.0–1.8 m (hard max 2.0), period ≥ 7 s, wind ≤ 15 km/h any direction or offshore/cross-off ≤ 28 km/h. 0.9–1.0 m at ≥ 12 s with light offshore = "worth a look".
+- `beginners`: height 0.3–0.6 m ideal, hard max 0.9 m; wind ≤ 15 km/h (offshore up to 20 OK); rain probability ≤ 30%; avoid period < 5 s.
 
-Verdicts: `good`, `ok`, `marginal`, `skip`, `too_big`, `blown_out`, `closed`, each with a one-line reason.
+Size rules use **swell** height and period. Height is swell height × `size_factor`, and × `out_of_window_factor` when the swell is outside the window. Combined height is reported alongside but not scored.
+
+Each verdict has a one-line reason. The first match wins:
+
+1. `closed`: an active advisory closes the spot.
+2. `too_big`: height above `hard_max`.
+3. `blown_out`: wind above the limit for its class (`offshore_max` for offshore and cross-offshore, otherwise `any_direction_max`).
+4. `marginal`: matches the profile's `worth_a_look` rule.
+5. `skip`: height below the profile minimum (`min` or `ideal_min`), or period below its minimum.
+6. `marginal`: size and wind pass, but a weather limit such as rain probability fails.
+7. `ok`: height above `ideal_max`, up to `hard_max`.
+8. `good`: everything within limits.
 
 ## Tools
 
 - `list_spots(region?)` → spots with facing, type, and active advisories.
-- `surf_forecast(spot_id, days=3, step_hours=3, model="best_match")` → rows: time, swell height/period/dir, wind-wave height, combined height (adjusted by `size_factor`), wind speed/gust/dir, wind class, precip probability, plus `model_run`, `fetched_at`, `source`.
+- `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, swell height adjusted by `size_factor`, wind speed/gust/dir, wind class, precip probability, plus `generated_at`, `source`, and `model_run` for each of marine and weather (model, run time, fetch time, grid cell, `settling`).
 - `best_sessions(profile, days=7, spot_ids?, window="dawn|am|pm|any")` → ranked sessions with verdicts and reasons.
 - (later) `compare_models(spot_id)` → side-by-side models, to show uncertainty.
 
@@ -76,7 +99,7 @@ Verdicts: `good`, `ok`, `marginal`, `skip`, `too_big`, `blown_out`, `closed`, ea
 
 - Docker image; Streamable HTTP transport on an internal port.
 - Reverse proxy with TLS (Caddy or Traefik) on a public hostname.
-- Auth: start with a long random path segment or bearer token. Move to OAuth before sharing more widely, since Claude custom connectors support OAuth.
+- Auth: start with a bearer token, not a secret URL path, because paths end up in logs. Move to OAuth before sharing more widely, since Claude custom connectors support OAuth.
 - Cache: in-memory TTL keyed by (endpoint, model, point, run); optional Redis later.
 - Health endpoint and basic request logging (no PII).
 - Add to Claude as a custom connector, then point the surf-outlook routine at it, keeping surf-forecast.com as a fallback during the comparison period.
@@ -90,7 +113,7 @@ Verdicts: `good`, `ok`, `marginal`, `skip`, `too_big`, `blown_out`, `closed`, ea
 
 ## Milestones
 
-1. Fetch and normalise Open-Meteo marine and weather data for one spot; print a table (CLI). Confirm model run time is available.
+1. (Done 2026-12-22) Fetch and normalise Open-Meteo marine and weather data for one spot; print a table (CLI). Confirm model run time is available.
 2. Spot config, wind classification, scoring, with unit tests.
 3. MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
 4. Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
@@ -101,3 +124,5 @@ Verdicts: `good`, `ok`, `marginal`, `skip`, `too_big`, `blown_out`, `closed`, ea
 
 - 2026-12-22: Use open model APIs only, no scraping. Start with Open-Meteo; NOAA GFS-Wave as a later fallback.
 - 2026-12-22: Personal spots and profiles stay in gitignored config; committed examples use generic public beaches.
+- 2026-12-22: Score on swell height and period, not combined height.
+- 2026-12-22: Use named models only (`meteofrance_wave`, `ecmwf_ifs` by default), because `best_match` hides the model run.
