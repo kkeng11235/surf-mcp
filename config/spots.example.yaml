@@ -67,12 +67,25 @@ spots:
     timezone: Pacific/Auckland
     location: { lat: -40.900, lon: 176.215 }      # verify
     model_point: { lat: -40.910, lon: 176.260 }   # verify
-    facing_deg: 110
-    swell_window: [45, 180]
+    facing_deg: 65
+    swell_window: [20, 150]   # the reef shelters it from the south
     size_factor: 1.0
     type: beach
     hazards: ""
     advisories: []
 
-  # TODO: add The Gap (Castlepoint), Windies (Ngawi) and White Rock once
-  # coordinates and facing are checked on a map.
+  - id: the-gap
+    name: The Gap
+    region: Wairarapa
+    timezone: Pacific/Auckland
+    location: { lat: -40.9065, lon: 176.2215 }
+    model_point: { lat: -40.955, lon: 176.220 }
+    facing_deg: 145
+    swell_window: [100, 210]   # opening faces about 140-180; the rest allows for swell bending in
+    size_factor: 1.0
+    type: beach
+    hazards: reef and rocks on both sides of the entrance
+    advisories: []
+
+  # TODO: add Windies (Ngawi) and White Rock once coordinates and facing are
+  # checked on a map.
