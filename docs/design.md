@@ -134,7 +134,7 @@ Steps are in `docs/deploy.md`.
 1. (Done 2026-12-22) Fetch and normalise Open-Meteo marine and weather data for one spot; print a table (CLI). Confirm model run time is available.
 2. (Done 2026-12-22) Spot config, wind classification, scoring, with unit tests.
 3. (Done 2026-12-22) MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
-4. (Built 2026-12-23, not yet deployed) Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
+4. (Done 2026-12-23) Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
 5. Switch the routine over; compare against surf-forecast and real sessions for two weeks; tune `size_factor` per spot.
 6. Tidy for publishing: licence, README, example config, CI.
 

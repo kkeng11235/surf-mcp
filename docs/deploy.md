@@ -13,6 +13,8 @@ cp config/profiles.example.yaml config/profiles.yaml
 openssl rand -hex 32
 ```
 
+If you have a profile for yourself, say so in its `description`, so Claude knows which one "for me" means.
+
 Put the generated token and your hostname in `.env`, then edit the two config files. All three are gitignored and stay out of the Docker image. Restrict the token file with `chmod 600 .env`. The config files must be readable by the container's user (`chmod 644 config/*.yaml`).
 
 ## 2. Start
@@ -23,7 +25,9 @@ Put the generated token and your hostname in `.env`, then edit the two config fi
 docker compose --profile caddy up -d --build
 ```
 
-**With your own reverse proxy**, forward the hostname to `127.0.0.1:8000` and keep the original `Host` header:
+**With Traefik in Docker**, see [Using an existing Traefik](#using-an-existing-traefik).
+
+**With another reverse proxy**, forward the hostname to `127.0.0.1:8000` and keep the original `Host` header:
 
 ```
 docker compose up -d --build
@@ -38,7 +42,7 @@ curl https://surf.example.com/healthz
 curl -i -X POST https://surf.example.com/mcp
 ```
 
-The first should print `ok`. The second should return `401`, which shows the token is required.
+Wait until `docker compose ps` shows `healthy`. The first command should print `ok`. The second should return `401`, which shows the token is required.
 
 ## 4. Connect
 
@@ -54,8 +58,54 @@ The first should print `ok`. The second should return `401`, which shows the tok
 claude mcp add --transport http surf https://surf.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
+## Using an existing Traefik
+
+This is for a Traefik container that finds services through Docker labels, such as the one installed by the matrix-docker-ansible-deploy playbook. The playbook doesn't need any changes.
+
+The example uses that playbook's names: network `traefik`, entrypoint `web-secure` and certificate resolver `default`. To check yours, look at the labels of a service that already works:
+
+```
+docker inspect WORKING_CONTAINER --format '{{range $k,$v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' | grep traefik
+```
+
+Save this as `compose.override.yaml` next to `compose.yaml`. Compose loads it automatically and takes the hostname from `.env`.
+
+```yaml
+services:
+  surf-mcp:
+    networks: [default, traefik]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.surf-mcp.rule: Host(`${SURF_MCP_HOST}`)
+      traefik.http.routers.surf-mcp.entrypoints: web-secure
+      traefik.http.routers.surf-mcp.tls: "true"
+      traefik.http.routers.surf-mcp.tls.certresolver: default
+      traefik.http.services.surf-mcp.loadbalancer.server.port: "8000"
+
+networks:
+  traefik:
+    external: true
+```
+
+Check that the DNS record points to the server, then start it without the `caddy` profile:
+
+```
+docker compose config | grep 'rule:'
+docker compose up -d --build
+```
+
+The first command should print your hostname. If it prints nothing, the override file is missing or in the wrong folder. Don't share the full `config` output, because it includes the token.
+
+If HTTPS doesn't work once the container is healthy:
+
+- **Self-signed certificate:** Traefik hasn't picked up the container or is still getting a certificate. Recheck the `rule:` output, then the Traefik logs.
+- **404:** the labels don't match Traefik's setup.
+- **502 or 504:** Traefik can't reach the container, so check the network name.
+
 ## Maintenance
 
+- **Backups:** `.env`, your two config files and any `compose.override.yaml` aren't in Git, so keep copies.
 - **Config changes:** `docker compose restart surf-mcp`. Config is only read at startup.
 - **Update:** `git pull`, then repeat the start command.
 - **New token:** change it in `.env`, run the start command again, and update the connector.

@@ -2,6 +2,7 @@
 config/spots.yaml
 config/profiles.yaml
 .env
+compose.override.yaml
 
 # Python
 __pycache__/
