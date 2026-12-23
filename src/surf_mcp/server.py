@@ -44,6 +44,15 @@ def create_server(
     spots: Mapping[str, Spot], profiles: Mapping[str, Profile], client: OpenMeteo
 ) -> MCPServer:
     profile_list = "; ".join(f"{id_} ({p.description})" for id_, p in profiles.items())
+    # Valid ids go in the tool schemas because clients may not show the model the instructions.
+    SpotId = Annotated[str, Field(json_schema_extra={"enum": list(spots)})]
+    ProfileId = Annotated[
+        str,
+        Field(
+            description=f"Closest matching rider profile: {profile_list}",
+            json_schema_extra={"enum": list(profiles)},
+        ),
+    ]
     server = MCPServer(
         "surf-mcp",
         instructions=(
@@ -72,7 +81,7 @@ def create_server(
 
     @server.tool(annotations=READ_ONLY)
     async def surf_forecast(
-        spot_id: str,
+        spot_id: SpotId,
         days: Days = 3,
         step_hours: Annotated[int, Field(ge=1, le=24)] = 3,
         marine_model: Annotated[
@@ -92,9 +101,9 @@ def create_server(
 
     @server.tool(annotations=READ_ONLY)
     async def best_sessions(
-        profile: str,
+        profile: ProfileId,
         days: Days = MAX_DAYS,
-        spot_ids: list[str] | None = None,
+        spot_ids: list[SpotId] | None = None,
         window: Annotated[
             Window,
             Field(description="dawn is the first 3 daylight hours; am and pm split at noon"),

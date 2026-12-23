@@ -78,6 +78,25 @@ def test_mistakes_get_helpful_errors(call, tool, arguments, message):
     assert message in result.content[0].text
 
 
+def test_tool_schemas_list_valid_ids(upstream):
+    spots = load_spots(CONFIG / "spots.example.yaml")
+    profiles = load_profiles(CONFIG / "profiles.example.yaml")
+
+    async def list_tools():
+        async with Client(create_server(spots, profiles, upstream.client())) as client:
+            return {tool.name: tool.input_schema for tool in (await client.list_tools()).tools}
+
+    schemas = asyncio.run(list_tools())
+    profile = schemas["best_sessions"]["properties"]["profile"]
+    assert profile["enum"] == list(profiles)
+    assert profiles["beginners"].description in profile["description"]
+    assert schemas["surf_forecast"]["properties"]["spot_id"]["enum"] == list(spots)
+    assert list(spots) in [
+        option.get("items", {}).get("enum")
+        for option in schemas["best_sessions"]["properties"]["spot_ids"]["anyOf"]
+    ]
+
+
 def test_upstream_failure_is_explained(call, upstream):
     upstream.bodies["marine_meta"] = {}
     result = call("surf_forecast", spot_id="paekakariki")
