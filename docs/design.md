@@ -102,6 +102,14 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 - A spot closed for the whole period is listed with the reason and not fetched. If one spot's forecast fails, it is listed as an error and the others are still ranked.
 - Tides aren't considered.
 
+## Forecast log
+
+An optional container saves forecasts to SQLite for milestone 5. The MCP server doesn't write to it or read from it.
+
+- It logs each spot with every wave model, so the models can be compared, plus the verdict for each profile at the time.
+- A forecast is stored once per pair of marine and weather runs. Runs that are still settling wait for the next hourly check.
+- Real observations aren't stored yet.
+
 ## Tools
 
 - `list_spots(region?)` → spots with facing, type, and active advisories. Region matching ignores case and macrons. No forecast is involved, so `spot` and `model_run` are null.
@@ -145,3 +153,4 @@ Steps are in `docs/deploy.md`.
 - 2026-12-22: Score on swell height and period, not combined height.
 - 2026-12-22: Use named models only (`meteofrance_wave`, `ecmwf_ifs` by default), because `best_match` hides the model run.
 - 2026-12-23: Use a static bearer token for the hosted server. OAuth waits until there is more than one user.
+- 2026-12-23: Log forecasts in a separate container, so the public server stays read-only.

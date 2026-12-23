@@ -103,10 +103,37 @@ If HTTPS doesn't work once the container is healthy:
 - **404:** the labels don't match Traefik's setup.
 - **502 or 504:** Traefik can't reach the container, so check the network name.
 
+## Forecast log (optional)
+
+This saves every new forecast, so you can compare predictions with what you found at the beach. It runs in its own container, checks hourly, and stores daylight hours for each spot with both wave models.
+
+Turn it on by adding this line to `.env` (use `caddy,log` if you use the included Caddy), then start as usual:
+
+```
+COMPOSE_PROFILES=log
+```
+
+```
+docker compose up -d --build
+docker compose logs forecast-log
+```
+
+The log should show the number of rows added. Later checks add 0 until a new model run comes out.
+
+To get the data as CSV:
+
+```
+docker compose exec -T forecast-log surf-forecast-log export > forecasts.csv
+```
+
+Expect very roughly 3 MB a day for five spots. Nothing is deleted automatically, so turn the log off when you have enough.
+
+`logged_at` is when the forecast was saved and `time` is the hour it predicts. The data lives in the `forecast_log` Docker volume. `docker compose down` keeps it, but `docker compose down -v` deletes it.
+
 ## Maintenance
 
 - **Backups:** `.env`, your two config files and any `compose.override.yaml` aren't in Git, so keep copies.
-- **Config changes:** `docker compose restart surf-mcp`. Config is only read at startup.
+- **Config changes:** `docker compose restart`. Config is only read at startup.
 - **Update:** `git pull`, then repeat the start command.
 - **New token:** change it in `.env`, run the start command again, and update the connector.
 - **Logs:** `docker compose logs surf-mcp`. They show the path and status of each request, not the token, spots or coordinates.

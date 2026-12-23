@@ -17,6 +17,7 @@ dependencies = [
 [project.scripts]
 surf-mcp = "surf_mcp.server:main"
 surf-forecast = "surf_mcp.cli:main"
+surf-forecast-log = "surf_mcp.forecast_log:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]

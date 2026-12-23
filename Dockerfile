@@ -12,7 +12,10 @@ COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     SURF_MCP_SPOTS=/config/spots.yaml \
-    SURF_MCP_PROFILES=/config/profiles.yaml
+    SURF_MCP_PROFILES=/config/profiles.yaml \
+    SURF_MCP_LOG=/data/forecasts.db
+# A new volume mounted here takes this owner, so the forecast log can write to it.
+RUN install -d -o 10001 -g 10001 /data
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=60s --timeout=5s --start-period=10s \

@@ -48,4 +48,4 @@ claude mcp add surf -- uv run --directory "/full/path/to/surf-mcp" python -m sur
 
 ## Deploy
 
-Run it in Docker behind HTTPS and add it to Claude as a custom connector: see [docs/deploy.md](docs/deploy.md).
+Run it in Docker behind HTTPS and add it to Claude as a custom connector: see [docs/deploy.md](docs/deploy.md). An optional forecast log saves each prediction, to compare with real sessions.

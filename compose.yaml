@@ -17,6 +17,24 @@ services:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
 
+  # Optional: saves every new forecast, to compare with real sessions later.
+  # Started with `--profile log`, or COMPOSE_PROFILES=log in .env.
+  forecast-log:
+    build: .
+    command: [surf-forecast-log, run]
+    profiles: [log]
+    restart: unless-stopped
+    init: true
+    healthcheck: { disable: true } # the image's check is for the web server
+    volumes:
+      - ./config:/config:ro
+      - forecast_log:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging: *logging
+
   # Only started with `--profile caddy`. Skip it if you already run a reverse proxy.
   caddy:
     image: caddy:2-alpine
@@ -35,3 +53,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  forecast_log:

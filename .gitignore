@@ -4,6 +4,9 @@ config/profiles.yaml
 .env
 compose.override.yaml
 
+# Forecast log
+data/
+
 # Python
 __pycache__/
 *.pyc
