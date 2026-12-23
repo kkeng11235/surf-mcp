@@ -12,11 +12,12 @@ CONFIG = Path(__file__).parent.parent / "config"
 
 
 @pytest.fixture
-def call(upstream):
+def call(upstream, tmp_path):
     server = create_server(
         load_spots(CONFIG / "spots.example.yaml"),
         load_profiles(CONFIG / "profiles.example.yaml"),
         upstream.client(),
+        tmp_path / "log.db",
     )
 
     def call(tool: str, **arguments):
@@ -78,12 +79,14 @@ def test_mistakes_get_helpful_errors(call, tool, arguments, message):
     assert message in result.content[0].text
 
 
-def test_tool_schemas_list_valid_ids(upstream):
+def test_tool_schemas_list_valid_ids(upstream, tmp_path):
     spots = load_spots(CONFIG / "spots.example.yaml")
     profiles = load_profiles(CONFIG / "profiles.example.yaml")
 
     async def list_tools():
-        async with Client(create_server(spots, profiles, upstream.client())) as client:
+        async with Client(
+            create_server(spots, profiles, upstream.client(), tmp_path / "log.db")
+        ) as client:
             return {tool.name: tool.input_schema for tool in (await client.list_tools()).tools}
 
     schemas = asyncio.run(list_tools())

@@ -104,17 +104,28 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 
 ## Forecast log
 
-An optional container saves forecasts to SQLite for milestone 5. The MCP server doesn't write to it or read from it.
+An optional container saves forecasts to SQLite for milestone 5.
 
 - It logs each spot with every wave model, so the models can be compared, plus the verdict for each profile at the time.
 - A forecast is stored once per pair of marine and weather runs. Runs that are still settling wait for the next hourly check.
-- Real observations aren't stored yet.
+
+## Observations
+
+`log_observation` stores what someone saw in the same database, one entry per spot and time. Logging the same spot and time again corrects it.
+
+- Height is the wave face in metres. The tool description gives a fixed scale for body heights ("waist high" is 1.0 m), and the original words go in `notes`.
+- Beach checks count as well as surfs, because wrong "good" and "skip" verdicts both matter.
+- Each observation is compared with the last forecast logged before it for the nearest hour, for each wave model.
+- Expect few observations. Look for errors shared by all spots first, and only change one spot's `size_factor` once it has about 10 observations that mostly agree.
 
 ## Tools
 
 - `list_spots(region?)` → spots with facing, type, and active advisories. Region matching ignores case and macrons. No forecast is involved, so `spot` and `model_run` are null.
 - `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, surf height (as scored), wind speed/gust/dir, wind class, precip probability (highest hourly value until the next row), plus `generated_at`, `source`, and `model_run` for each of marine and weather (model, run time, fetch time, grid cell, `settling`).
 - `best_sessions(profile, days=7, spot_ids?, window="dawn|am|pm|any", limit=10)` → ranked sessions with verdicts and reasons, `model_run` by spot, and for each spot the hours of each verdict, so an empty result is explained.
+- `log_observation(spot_id, time, surf_height_m, wind_class?, profile?, verdict?, surfed, notes)` → the saved entry, and whether it replaced one.
+- `list_observations(spot_id?, limit=20)` → observations with the earlier forecast from each wave model and its height error.
+- `delete_observation(spot_id, time)` → removes a mistaken entry.
 - (later) `compare_models(spot_id)` → side-by-side models, to show uncertainty.
 
 ## Deployment
@@ -154,3 +165,4 @@ Steps are in `docs/deploy.md`.
 - 2026-12-22: Use named models only (`meteofrance_wave`, `ecmwf_ifs` by default), because `best_match` hides the model run.
 - 2026-12-23: Use a static bearer token for the hosted server. OAuth waits until there is more than one user.
 - 2026-12-23: Log forecasts in a separate container, so the public server stays read-only.
+- 2026-12-23: Let the server store observations. It can now write to the log volume, but still not to its config or filesystem.

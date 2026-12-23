@@ -21,11 +21,12 @@ CALL = {
 
 
 @pytest.fixture
-def server(upstream):
+def server(upstream, tmp_path):
     return create_server(
         load_spots(CONFIG / "spots.example.yaml"),
         load_profiles(CONFIG / "profiles.example.yaml"),
         upstream.client(),
+        tmp_path / "log.db",
     )
 
 

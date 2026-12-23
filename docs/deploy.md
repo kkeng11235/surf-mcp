@@ -130,6 +130,16 @@ Expect very roughly 3 MB a day for five spots. Nothing is deleted automatically,
 
 `logged_at` is when the forecast was saved and `time` is the hour it predicts. The data lives in the `forecast_log` Docker volume. `docker compose down` keeps it, but `docker compose down -v` deletes it.
 
+## Observations
+
+Tell Claude what the surf was really like, for example "Lyall Bay at 8 this morning was waist high and clean, good for me". It saves that next to the logged forecasts, and "list my surf observations" shows how each wave model compared.
+
+Observations work without the forecast log, but then there is nothing to compare them with. They are stored in the same `forecast_log` volume. To back up both:
+
+```
+docker compose cp surf-mcp:/data/forecasts.db forecasts-backup.db
+```
+
 ## Maintenance
 
 - **Backups:** `.env`, your two config files and any `compose.override.yaml` aren't in Git, so keep copies.
@@ -140,5 +150,5 @@ Expect very roughly 3 MB a day for five spots. Nothing is deleted automatically,
 
 ## Security notes
 
-- Anyone with the token can use the server and read your spot config. It can't change anything.
+- Anyone with the token can use the server and read your spot config. The only things it can change are the surf observations, which it can add, replace or delete.
 - You can also limit port 443 to [Anthropic's outbound IP ranges](https://platform.claude.com/docs/en/api/ip-addresses). Those ranges are shared by all Claude users, so keep the token. This also blocks Claude Code, which connects from your own computer.

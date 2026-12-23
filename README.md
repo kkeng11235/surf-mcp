@@ -13,6 +13,7 @@ Scraping surf-forecast sites through an AI fetch tool can return cached copies t
 - `surf_forecast(spot, days)`: 3-hourly swell height, period and direction, wind speed, gusts and direction, an offshore/cross/onshore label for that spot, rain chance, and the model run time.
 - `best_sessions(profile, days, spots?)`: ranks upcoming sessions against a rider profile (e.g. an intermediate longboarder, or beginners learning).
 - `list_spots()`: the configured spots, with any active advisories (e.g. a shark warning closing a beach).
+- `log_observation(...)`, `list_observations()` and `delete_observation(...)`: record what the surf was really like, and compare it with earlier forecasts.
 
 ## Data sources
 

@@ -3,10 +3,12 @@
 import argparse
 import logging
 import os
+import sqlite3
 import sys
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -19,9 +21,22 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from surf_mcp import sessions
+from surf_mcp import observations, sessions
+from surf_mcp.forecast_log import log_path
 from surf_mcp.http import create_app
-from surf_mcp.models import BestSessions, Forecast, SpotAdvisory, SpotInfo, SpotList, Window
+from surf_mcp.models import (
+    BestSessions,
+    Forecast,
+    Observation,
+    ObservationList,
+    ObservedVerdict,
+    SavedObservation,
+    SpotAdvisory,
+    SpotInfo,
+    SpotList,
+    WindClass,
+    Window,
+)
 from surf_mcp.profiles import Profile, load_profiles
 from surf_mcp.scoring import active_advisories
 from surf_mcp.settings import profiles_path, spots_path
@@ -37,12 +52,20 @@ from surf_mcp.sources.open_meteo import (
 from surf_mcp.spots import Spot, load_spots
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+ObservedAt = Annotated[
+    datetime,
+    Field(description="Date and time seen, in the spot's local time unless it has an offset"),
+]
 Days = Annotated[int, Field(ge=1, le=MAX_DAYS, description="Local calendar days, today included")]
 
 
 def create_server(
-    spots: Mapping[str, Spot], profiles: Mapping[str, Profile], client: OpenMeteo
+    spots: Mapping[str, Spot],
+    profiles: Mapping[str, Profile],
+    client: OpenMeteo,
+    log: Path,
 ) -> MCPServer:
+    """Build the server. `log` is the database for observations and logged forecasts."""
     profile_list = "; ".join(f"{id_} ({p.description})" for id_, p in profiles.items())
     # Valid ids go in the tool schemas because clients may not show the model the instructions.
     SpotId = Annotated[str, Field(json_schema_extra={"enum": list(spots)})]
@@ -120,7 +143,111 @@ def create_server(
         with _tool_errors():
             return await sessions.best_sessions(client, chosen, profile, rider, days, window, limit)
 
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        )
+    )
+    def log_observation(
+        spot_id: SpotId,
+        time: ObservedAt,
+        surf_height_m: Annotated[
+            float,
+            Field(
+                ge=0,
+                le=15,
+                description=(
+                    "Typical wave face, trough to crest. If described by body height: ankle 0.2, "
+                    "knee 0.5, waist 1.0, chest 1.3, head high 1.7, overhead 2.0, flat 0"
+                ),
+            ),
+        ],
+        wind_class: Annotated[WindClass | None, Field(description="Wind as seen")] = None,
+        profile: ProfileId | None = None,
+        verdict: Annotated[
+            ObservedVerdict | None,
+            Field(description="How it really was for the profile, which is then required"),
+        ] = None,
+        surfed: Annotated[bool, Field(description="False for just a look")] = False,
+        notes: Annotated[
+            str, Field(max_length=500, description="The person's own words, not a rewrite")
+        ] = "",
+    ) -> SavedObservation:
+        """Save what the surf was really like, to check forecasts against.
+
+        Only log what the person saw. Ask for the time or size if they didn't say, and
+        leave other details empty. Logging the same spot and time again replaces the entry.
+        """
+        observed_at = _local(_get(spots, "spot", spot_id), time)
+        if observed_at > client.now():
+            raise ToolError("the observation time is in the future")
+        if verdict and not profile:
+            raise ToolError("a verdict needs a profile")
+        if profile:
+            _get(profiles, "profile", profile)
+        observation = Observation(
+            spot=spot_id,
+            time=observed_at,
+            surf_height_m=surf_height_m,
+            wind_class=wind_class,
+            profile=profile,
+            verdict=verdict,
+            surfed=surfed,
+            notes=notes,
+            logged_at=client.now().astimezone(observed_at.tzinfo),
+        )
+        with _storage(log) as db:
+            replaced = observations.save(db, observation)
+        return SavedObservation(replaced=replaced, observation=observation)
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    def list_observations(
+        spot_id: SpotId | None = None, limit: Annotated[int, Field(ge=1, le=100)] = 20
+    ) -> ObservationList:
+        """List logged observations, newest first, with what each wave model had forecast.
+
+        A few observations can't show that a model or spot setting is wrong, so say how many
+        there are when drawing conclusions.
+        """
+        if spot_id:
+            _get(spots, "spot", spot_id)
+        with _storage(log) as db:
+            rows = observations.recent(db, spot_id, limit)
+        return ObservationList(generated_at=client.now(), rows=rows)
+
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+        )
+    )
+    def delete_observation(spot_id: SpotId, time: ObservedAt) -> str:
+        """Delete one observation logged by mistake. Use the exact time list_observations gives."""
+        observed_at = _local(_get(spots, "spot", spot_id), time)
+        with _storage(log) as db, db:
+            if not observations.delete(db, spot_id, observed_at.isoformat()):
+                raise ToolError(f"no observation at {spot_id} for {observed_at.isoformat()}")
+        return f"Deleted the {spot_id} observation for {observed_at.isoformat()}"
+
     return server
+
+
+def _local(spot: Spot, time: datetime) -> datetime:
+    """The time in the spot's timezone, which is assumed if none was given."""
+    tz = ZoneInfo(spot.timezone)
+    local = time.astimezone(tz) if time.tzinfo else time.replace(tzinfo=tz)
+    return local.replace(microsecond=0)
+
+
+@contextmanager
+def _storage(path: Path) -> Iterator[sqlite3.Connection]:
+    try:
+        with closing(observations.open_observations(path)) as db:
+            yield db
+    except (OSError, sqlite3.Error) as exc:
+        raise ToolError(f"observation storage isn't available: {exc}") from exc
 
 
 def _spot_info(spot: Spot, client: OpenMeteo) -> SpotInfo:
@@ -182,7 +309,7 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its request logs include coordinates
     spots = _load(load_spots, spots_path())
     profiles = _load(load_profiles, profiles_path())
-    server = create_server(spots, profiles, OpenMeteo(httpx.AsyncClient(timeout=15)))
+    server = create_server(spots, profiles, OpenMeteo(httpx.AsyncClient(timeout=15)), log_path())
     if not args.http:
         server.run("stdio")
         return

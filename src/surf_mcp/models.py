@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 Window = Literal["dawn", "am", "pm", "any"]
+ObservedVerdict = Literal["good", "ok", "marginal", "skip", "too_big", "blown_out"]
 
 
 class WindClass(StrEnum):
@@ -153,3 +154,54 @@ class SpotList(BaseModel):
     model_run: None = None
     source: str = "spot config"
     rows: list[SpotInfo]
+
+
+class Observation(BaseModel):
+    """What someone saw at a spot. `surf_height_m` is the wave face, trough to crest."""
+
+    spot: str
+    time: datetime
+    surf_height_m: float
+    wind_class: WindClass | None
+    profile: str | None
+    verdict: ObservedVerdict | None
+    surfed: bool
+    notes: str
+    logged_at: datetime
+
+
+class SavedObservation(BaseModel):
+    replaced: bool  # an earlier entry for this spot and time was corrected
+    observation: Observation
+
+
+class LoggedForecast(BaseModel):
+    """The last forecast logged before an observation, for the same hour."""
+
+    marine_model: str
+    marine_run: datetime
+    weather_run: datetime
+    logged_at: datetime
+    swell_height_m: float | None
+    swell_period_s: float | None
+    swell_direction_deg: float | None
+    surf_height_m: float | None
+    height_error_m: float | None  # forecast minus observed
+    wind_speed_kmh: float | None
+    wind_gust_kmh: float | None
+    wind_class: WindClass | None
+    verdict: Verdict | None  # for the observation's profile
+
+
+class MatchedObservation(Observation):
+    forecasts: list[LoggedForecast]
+
+
+class ObservationList(BaseModel):
+    """Each row has its own spot, and each matched forecast its own model runs."""
+
+    spot: None = None
+    generated_at: datetime
+    model_run: None = None
+    source: str = "observations and forecast log"
+    rows: list[MatchedObservation]
