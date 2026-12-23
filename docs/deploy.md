@@ -148,6 +148,24 @@ docker compose cp surf-mcp:/data/forecasts.db forecasts-backup.db
 - **New token:** change it in `.env`, run the start command again, and update the connector.
 - **Logs:** `docker compose logs surf-mcp`. They show the path and status of each request, not the token, spots or coordinates.
 
+## New tools don't show up in Claude
+
+After an update, Claude may keep using its old list of tools, even if it says it refreshed them. First check that the server has the new ones. Run this in the repo folder on the server:
+
+```
+(. ./.env; curl -s -X POST http://127.0.0.1:8000/mcp \
+  -H "Host: $SURF_MCP_HOST" \
+  -H "Authorization: Bearer $SURF_MCP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}') | grep -oE '"name":"[a-z_]+"'
+```
+
+- **The new tools are missing:** the server is running an old build. Check that `git status` shows the right branch, then update again.
+- **The new tools are listed:** start a new chat. If that doesn't help, remove the connector completely and add it again, because disconnecting may not be enough. Then check that its **Tool permissions** page lists every tool.
+
+To see whether Claude is contacting the server, run `docker compose logs -f --tail 0 surf-mcp` while you use the connector. Each request from Claude appears as a `POST /mcp` line.
+
 ## Security notes
 
 - Anyone with the token can use the server and read your spot config. The only things it can change are the surf observations, which it can add, replace or delete.
