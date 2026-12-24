@@ -7,6 +7,8 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM python:3.12-slim-trixie
+# Debian fixes can come out before the base image is rebuilt with them.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/.venv /app/.venv
 # Config is mounted at runtime and is never part of the image.
 ENV PATH=/app/.venv/bin:$PATH \

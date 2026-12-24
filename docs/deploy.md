@@ -140,6 +140,37 @@ Observations work without the forecast log, but then there is nothing to compare
 docker compose cp surf-mcp:/data/forecasts.db forecasts-backup.db
 ```
 
+## Nightly rebuild (optional)
+
+This rebuilds the image every night at 03:30, so security fixes for Debian and Python arrive without you doing anything. It needs a Linux server with systemd. Give it your timezone, or leave that out to use the server's:
+
+```
+sudo deploy/nightly-rebuild.sh install Pacific/Auckland
+sudo deploy/nightly-rebuild.sh
+```
+
+The second command does a rebuild straight away, to check that it works. It should end with `Rebuilt and healthy`.
+
+Each run pulls fresh base images, rebuilds without the cache, and restarts the services that are running, including Caddy if you use the included one. The server is down for a few seconds. If the build fails, the old version keeps running. If the new version isn't healthy within 3 minutes, the old one is put back.
+
+What it doesn't update:
+
+- **The app's code and Python packages.** It never runs `git pull`, and packages stay at the versions in `uv.lock`. To update those, see [Maintenance](#maintenance).
+- **Your own reverse proxy, Docker and the server's operating system.** Update those separately.
+
+Because it builds and restarts from the repo folder, anything you have pulled or changed there goes live that night, including config edits.
+
+To see what happened, or when it runs next:
+
+```
+journalctl -u surf-mcp-rebuild -n 50
+systemctl list-timers surf-mcp-rebuild.timer
+```
+
+To be told when a rebuild fails, set `SURF_MCP_ALERT_URL` in `.env` to an address that accepts a plain-text POST, such as an [ntfy](https://ntfy.sh) topic. Topics on ntfy.sh are public, so use a long random name.
+
+It also clears Docker build cache older than two days, for every project on the server. To turn it off, run `sudo deploy/nightly-rebuild.sh uninstall`.
+
 ## Maintenance
 
 - **Backups:** `.env`, your two config files and any `compose.override.yaml` aren't in Git, so keep copies.

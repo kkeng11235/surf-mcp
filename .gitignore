@@ -16,3 +16,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# Personal Claude Code settings
+.claude/settings.local.json

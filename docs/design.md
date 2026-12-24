@@ -166,3 +166,4 @@ Steps are in `docs/deploy.md`.
 - 2026-12-23: Use a static bearer token for the hosted server. OAuth waits until there is more than one user.
 - 2026-12-23: Log forecasts in a separate container, so the public server stays read-only.
 - 2026-12-23: Let the server store observations. It can now write to the log volume, but still not to its config or filesystem.
+- 2026-12-24: Rebuild the image nightly on the server, with a health check and rollback. Code and Python packages stay pinned, so a compromised new package release can't deploy itself.
