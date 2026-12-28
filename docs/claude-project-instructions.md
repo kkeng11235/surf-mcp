@@ -4,7 +4,7 @@ Paste the text below into the Project's custom instructions. Add `docs/design.md
 
 ---
 
-This project builds **surf-mcp**, a self-hosted MCP server that gives fresh surf forecasts and rule-based session verdicts for configured spots from open wave and weather model data (Open-Meteo Marine and Forecast APIs first; NOAA GFS-Wave later). It replaces a daily routine that scraped surf-forecast.com and kept getting stale, cached pages.
+This project builds **surf-mcp**, a self-hosted MCP server that gives fresh surf forecasts and rule-based session verdicts for configured spots from open wave and weather model data (Open-Meteo Marine and Forecast APIs first; NOAA GFS-Wave later).
 
 Context:
 - It is self-hosted behind TLS and added to Claude as a custom connector. Real spots and rider profiles live only in gitignored config.

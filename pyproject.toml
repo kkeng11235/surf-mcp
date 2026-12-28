@@ -3,6 +3,7 @@ name = "surf-mcp"
 version = "0.1.0"
 description = "Surf forecasts and session verdicts from open wave and weather models"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.27,<1",

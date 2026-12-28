@@ -2,7 +2,7 @@
 
 ## Problem
 
-A daily Claude routine judges local surf by fetching surf-forecast.com pages. The fetch tool often serves cached copies one to three days old, some pages are blocked, and the routine has to parse messy HTML tables. Result: stale or missing forecasts and low-confidence calls.
+Asking an AI assistant to judge the surf from forecast websites works badly. Fetch tools can serve cached copies that are days old, some pages are blocked, and HTML tables are awkward to parse. Many sites' terms also forbid scraping. The result is stale or missing forecasts and low-confidence calls.
 
 ## Goal
 
@@ -139,11 +139,11 @@ Steps are in `docs/deploy.md`.
 - The container runs as a non-root user with a read-only filesystem. Config is mounted, never built into the image.
 - Cache: in-memory TTL keyed by (endpoint, model, point, run); optional Redis later.
 - `/healthz` is open and returns only `ok`. Request logs hold path and status, with no token or coordinates.
-- Add to Claude as a custom connector, then point the surf-outlook routine at it, keeping surf-forecast.com as a fallback during the comparison period.
+- Add to Claude as a custom connector.
 
 ## Publishing
 
-- **Licence:** choose before making the repo public (MIT or Apache-2.0 are the usual choices for MCP servers).
+- **Licence:** MIT.
 - **Data terms:** Open-Meteo free tier is non-commercial and asks for attribution (CC BY 4.0). A paid app, or a hosted service with heavy use, needs Open-Meteo's commercial API plan or self-hosting their open-source stack. NOAA data is public domain.
 - Keep personal config out of git (enforced by `.gitignore`).
 - Multi-user hosting later means per-user spots and profiles, which means auth and storage. Out of scope until v1 works.
@@ -154,7 +154,7 @@ Steps are in `docs/deploy.md`.
 2. (Done 2026-12-22) Spot config, wind classification, scoring, with unit tests.
 3. (Done 2026-12-22) MCP server (stdio) with the three tools; test locally in Claude Desktop or Claude Code.
 4. (Done 2026-12-23) Docker and Streamable HTTP; deploy behind TLS; add as a custom connector.
-5. Switch the routine over; compare against surf-forecast and real sessions for two weeks; tune `size_factor` per spot.
+5. Compare against real sessions for two weeks; tune `size_factor` per spot.
 6. Tidy for publishing: licence, README, example config, CI.
 
 ## Decisions
@@ -167,3 +167,4 @@ Steps are in `docs/deploy.md`.
 - 2026-12-23: Log forecasts in a separate container, so the public server stays read-only.
 - 2026-12-23: Let the server store observations. It can now write to the log volume, but still not to its config or filesystem.
 - 2026-12-24: Rebuild the image nightly on the server, with a health check and rollback. Code and Python packages stay pinned, so a compromised new package release can't deploy itself.
+- 2026-12-28: Release the code under the MIT licence.

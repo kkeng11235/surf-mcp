@@ -1,12 +1,12 @@
 # surf-mcp
 
-A self-hosted MCP server that answers "is it worth surfing, and when?" for a configured set of surf spots, straight from open wave and weather model data. It does not scrape surf sites, so its forecasts are never stale.
+A self-hosted MCP server that answers "is it worth surfing, and when?" for a configured set of surf spots, straight from open wave and weather model data. It does not scrape surf sites, and it reports the model run time with every forecast.
 
-Status: **early development**. The MCP server works locally over stdio, and can be self-hosted over HTTPS. See `docs/design.md` for the plan and `CLAUDE.md` for working instructions.
+Status: **early development**. The MCP server works locally over stdio, and can be self-hosted over HTTPS. See [docs/design.md](docs/design.md) for the plan and [CONTRIBUTING.md](CONTRIBUTING.md) to help.
 
 ## Why
 
-Scraping surf-forecast sites through an AI fetch tool can return cached copies that are days old. This server asks the wave and weather models directly on every call and reports the model run time, so staleness is always visible.
+Scraping surf-forecast sites through an AI fetch tool can return cached copies that are days old. This server gets its data from open wave and weather model APIs, checks for new model runs, and reports the run time, so staleness is always visible.
 
 ## What it does
 
@@ -50,3 +50,7 @@ claude mcp add surf -- uv run --directory "/full/path/to/surf-mcp" python -m sur
 ## Deploy
 
 Run it in Docker behind HTTPS and add it to Claude as a custom connector: see [docs/deploy.md](docs/deploy.md). An optional forecast log saves each prediction, to compare with real sessions.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Forecast data has its own terms: see [Data sources](#data-sources).

@@ -55,7 +55,7 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: ""
-    advisories:
+    advisories:   # shows how to close a spot; delete it once the closure ends
       - reason: GWRC heightened shark risk, whale carcass at Whitireia Park (3 km zone)
         from: 2026-12-15
         until: null

@@ -16,7 +16,7 @@ Read `docs/design.md` before making structural changes. It is the source of trut
 - **Respect upstream limits:** cache responses per (model, grid cell, run) and never call upstream more than needed. Open-Meteo's free tier is non-commercial; don't add anything that assumes commercial use without flagging it.
 - **No secrets in code.** Config via environment variables; `.env` is gitignored.
 
-## Stack (planned)
+## Stack
 
 - Python 3.12+, `uv` for dependencies.
 - Official MCP Python SDK (`mcp`), Streamable HTTP transport for remote use, stdio for local testing.
@@ -29,11 +29,17 @@ Read `docs/design.md` before making structural changes. It is the source of trut
 ```
 src/surf_mcp/
   server.py      # MCP tool definitions only; thin
+  http.py        # HTTP app: bearer token, Host checks, health endpoint
+  cli.py         # surf-forecast command
   sources/       # one module per upstream (open_meteo.py, …)
   spots.py       # spot config loading and validation
+  profiles.py    # rider profile loading and validation
   scoring.py     # wind-relative-to-beach, size/period/wind rules, verdicts
+  sessions.py    # finding and ranking sessions
+  forecast_log.py, observations.py  # SQLite storage
   models.py      # pydantic response models
 config/          # *.example.yaml committed; real ones gitignored
+deploy/          # server scripts
 docs/design.md   # design, decisions, open questions
 tests/
 ```
