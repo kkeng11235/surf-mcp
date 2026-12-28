@@ -23,6 +23,7 @@ uv run ruff check .
 uv run pytest
 ```
 
+- GitHub runs the same checks on every pull request.
 - Branch from `main` and keep each pull request to one change.
 - Add or update tests when behaviour changes. Use recorded responses in `tests/fixtures`, not live calls.
 - If you change the scoring rules, the tools or a design decision, update `docs/design.md` too.
