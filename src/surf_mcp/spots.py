@@ -8,6 +8,10 @@ from zoneinfo import ZoneInfo
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from surf_mcp.tides import TideStage
+
+ALL_STAGES = tuple(TideStage)
+
 Degrees = Annotated[float, Field(ge=0, le=360)]
 
 
@@ -40,6 +44,9 @@ class Spot(_Config):
     out_of_window_factor: float = Field(default=0.3, ge=0, le=1)
     type: Literal["beach", "reef", "point"]
     hazards: str = ""
+    # Tide stages that suit the break. All of them means the tide doesn't matter.
+    best_tide: list[TideStage] = Field(default=list(ALL_STAGES), min_length=1)
+    best_tide_source: str = ""
     advisories: list[Advisory] = []
 
     @field_validator("timezone")

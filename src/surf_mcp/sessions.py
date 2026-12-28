@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from surf_mcp.models import (
     BestSessions,
-    ModelRuns,
+    Forecast,
     Range,
     ScoredRow,
     Session,
@@ -78,6 +78,7 @@ def _session(spot: Spot, rows: list[ScoredRow]) -> Session:
             (r.precip_probability_pct for r in rows if r.precip_probability_pct is not None),
             default=None,
         ),
+        tide_stages=list(dict.fromkeys(r.tide_stage for r in rows if r.tide_stage)),
     )
 
 
@@ -117,8 +118,9 @@ async def best_sessions(
         generated_at=client.now(),
         profile=profile_id,
         window=window,
-        model_run={o.spot: runs for o, runs, _ in results if runs},
+        model_run={o.spot: forecast.model_run for o, forecast, _ in results if forecast},
         source=attribution(),
+        tide_source=next((f.tide.source for _, f, _ in results if f and f.tide.source), None),
         total_sessions=len(ranked),
         rows=ranked[:limit],
         spots=outlooks,
@@ -127,7 +129,7 @@ async def best_sessions(
 
 async def _spot_sessions(
     client: OpenMeteo, spot: Spot, profile_id: str, profile: Profile, days: int, window: Window
-) -> tuple[SpotOutlook, ModelRuns | None, list[Session]]:
+) -> tuple[SpotOutlook, Forecast | None, list[Session]]:
     closure = _closed_throughout(spot, client.now(), days)
     if closure:
         outlook = SpotOutlook(spot=spot.id, name=spot.name, status="closed", detail=closure)
@@ -143,9 +145,10 @@ async def _spot_sessions(
         spot=spot.id,
         name=spot.name,
         status="ok",
+        tide_note=forecast.tide.note,
         verdict_hours=Counter(row.verdict for row in rows),
     )
-    return outlook, forecast.model_run, find_sessions(spot, rows)
+    return outlook, forecast, find_sessions(spot, rows)
 
 
 def _closed_throughout(spot: Spot, now: datetime, days: int) -> str | None:

@@ -176,6 +176,7 @@ It also clears Docker build cache older than two days, for every project on the 
 - **Backups:** `.env`, your two config files and any `compose.override.yaml` aren't in Git, so keep copies.
 - **Config changes:** `docker compose restart`. Config is only read at startup.
 - **Update:** `git pull`, then repeat the start command.
+- **Tides:** spots without a `best_tide` in `config/spots.yaml` count as good at any tide. Copy the values you want from `config/spots.example.yaml`, then restart.
 - **New token:** change it in `.env`, run the start command again, and update the connector.
 - **Logs:** `docker compose logs surf-mcp`. They show the path and status of each request, not the token, spots or coordinates.
 

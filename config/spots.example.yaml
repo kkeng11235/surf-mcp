@@ -3,6 +3,8 @@
 # model_point should sit in open water a little offshore, so the marine grid
 # cell isn't land-masked.
 # facing_deg = compass direction the beach faces (toward the open sea).
+# best_tide = tide stages that suit the break: low, mid, high. All three means the
+# tide doesn't matter. Other guides disagree on some of these, so tune them.
 
 spots:
   - id: lyall-bay
@@ -16,6 +18,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: rips near the airport end
+    best_tide: [low]
+    best_tide_source: "Greater Wellington surf break report"
     advisories: []
 
   - id: paekakariki
@@ -29,6 +33,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: ""
+    best_tide: [low, mid, high]
+    best_tide_source: "Greater Wellington surf break report"
     advisories: []
 
   - id: otaki-beach
@@ -42,6 +48,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: river mouth currents
+    best_tide: [low, mid, high]
+    best_tide_source: "Greater Wellington surf break report"
     advisories: []
 
   - id: titahi-bay
@@ -55,6 +63,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: ""
+    best_tide: [low, mid, high]
+    best_tide_source: "Greater Wellington surf break report"
     advisories:   # shows how to close a spot; delete it once the closure ends
       - reason: GWRC heightened shark risk, whale carcass at Whitireia Park (3 km zone)
         from: 2026-12-15
@@ -72,6 +82,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: ""
+    best_tide: [mid]
+    best_tide_source: "Greater Wellington surf break report"
     advisories: []
 
   - id: the-gap
@@ -85,6 +97,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: reef and rocks on both sides of the entrance
+    best_tide: [low, mid, high]
+    best_tide_source: "Greater Wellington surf break report"
     advisories: []
 
   - id: riversdale
@@ -98,6 +112,8 @@ spots:
     size_factor: 1.0
     type: beach
     hazards: strong rips
+    best_tide: [high]
+    best_tide_source: "Greater Wellington surf break report; it rates all tides, but its text says best around high"
     advisories: []
 
   # Break details for the next two come from Greater Wellington Regional
@@ -114,6 +130,8 @@ spots:
     size_factor: 1.0
     type: reef
     hazards: rocky bottom, remote
+    best_tide: [low, mid, high]
+    best_tide_source: "Greater Wellington surf break report, for God Squad; Tora Pit is mid to low"
     advisories: []
 
   - id: windies
@@ -126,7 +144,9 @@ spots:
     swell_window: [160, 250]   # Cape Palliser shelters it from the east
     size_factor: 1.0
     type: point
-    hazards: submerged rocks; best at mid to high tide
+    hazards: submerged rocks
+    best_tide: [mid, high]
+    best_tide_source: "Greater Wellington surf break report"
     advisories: []
 
   # TODO: add White Rock once coordinates and facing are checked on a map.

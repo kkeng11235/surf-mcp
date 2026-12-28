@@ -4,7 +4,10 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from surf_mcp.runs import ModelRun
+from surf_mcp.tides import TideDirection, TideEvent, TideStage
 
 Window = Literal["dawn", "am", "pm", "any"]
 ObservedVerdict = Literal["good", "ok", "marginal", "skip", "too_big", "blown_out"]
@@ -30,25 +33,18 @@ class Verdict(StrEnum):
     NO_DATA = "no_data"
 
 
-class GridCell(BaseModel):
-    lat: float
-    lon: float
-
-
-class ModelRun(BaseModel):
-    model: str
-    initialised_at: datetime
-    available_at: datetime
-    fetched_at: datetime
-    # True just after a run is published, when some upstream servers may still
-    # be serving the previous run.
-    settling: bool
-    grid_cell: GridCell
-
-
 class ModelRuns(BaseModel):
     marine: ModelRun
     weather: ModelRun
+    tide: ModelRun | None = None
+
+
+class TideInfo(BaseModel):
+    """Where tides came from, or why there are none."""
+
+    datum: str | None = None  # what tide heights are measured from
+    source: str | None = None
+    note: str | None = None
 
 
 class ForecastRow(BaseModel):
@@ -66,6 +62,11 @@ class ForecastRow(BaseModel):
     precip_probability_pct: float | None  # highest hourly value until the next row
     weather_code: int | None
     is_daylight: bool | None
+    tide_height_m: float | None = None
+    tide_stage: TideStage | None = None
+    tide_direction: TideDirection | None = None
+    # Only used to word the reasons, so it is left out of responses.
+    nearest_tide: TideEvent | None = Field(default=None, exclude=True)
 
 
 class Forecast(BaseModel):
@@ -73,6 +74,7 @@ class Forecast(BaseModel):
     generated_at: datetime
     model_run: ModelRuns
     source: str
+    tide: TideInfo = TideInfo()
     rows: list[ForecastRow]
 
 
@@ -106,6 +108,7 @@ class Session(BaseModel):
     wind_speed_max_kmh: float
     wind_gust_max_kmh: float | None
     precip_probability_max_pct: float | None
+    tide_stages: list[TideStage] = []  # in order; empty if tides were unavailable
 
 
 class SpotOutlook(BaseModel):
@@ -113,6 +116,7 @@ class SpotOutlook(BaseModel):
     name: str
     status: Literal["ok", "closed", "error"]
     detail: str = ""
+    tide_note: str | None = None  # why tides are missing
     # Daylight hours in the requested window with each verdict.
     verdict_hours: dict[Verdict, int] = {}
 
@@ -124,6 +128,7 @@ class BestSessions(BaseModel):
     window: Window
     model_run: dict[str, ModelRuns]  # by spot id; only spots with a forecast
     source: str
+    tide_source: str | None = None
     total_sessions: int  # rows may be cut to the requested limit
     rows: list[Session]
     spots: list[SpotOutlook]
@@ -143,6 +148,8 @@ class SpotInfo(BaseModel):
     type: str
     facing_deg: float
     hazards: str
+    best_tide: list[TideStage]
+    best_tide_source: str
     advisories: list[SpotAdvisory]
 
 
@@ -154,6 +161,18 @@ class SpotList(BaseModel):
     model_run: None = None
     source: str = "spot config"
     rows: list[SpotInfo]
+
+
+class TideTimes(BaseModel):
+    """High and low tides at a spot, in its local time."""
+
+    spot: str
+    generated_at: datetime
+    model_run: ModelRun
+    source: str
+    datum: str
+    note: str = "Not for navigation"
+    rows: list[TideEvent]
 
 
 class Observation(BaseModel):
@@ -168,11 +187,15 @@ class Observation(BaseModel):
     surfed: bool
     notes: str
     logged_at: datetime
+    tide_height_m: float | None = None
+    tide_stage: TideStage | None = None
+    tide_direction: TideDirection | None = None
 
 
 class SavedObservation(BaseModel):
     replaced: bool  # an earlier entry for this spot and time was corrected
     observation: Observation
+    tide_note: str | None = None  # why the tide is missing
 
 
 class LoggedForecast(BaseModel):

@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import yaml
 
-from surf_mcp.models import Forecast, ModelRun, ScoredRow
+from surf_mcp.models import Forecast, ForecastRow, ModelRun, ScoredRow
 from surf_mcp.profiles import load_profiles
 from surf_mcp.scoring import score_forecast
 from surf_mcp.settings import profiles_path, spots_path
@@ -38,15 +38,25 @@ def _run_line(label: str, run: ModelRun) -> str:
     return line + (" (new run still settling, may be the previous one)" if run.settling else "")
 
 
+def _tide_line(forecast: Forecast) -> str:
+    run = forecast.model_run.tide
+    return _run_line("Tide   ", run) if run else f"Tide   : {forecast.tide.note}"
+
+
+def _tide(row: ForecastRow) -> str:
+    return f"{row.tide_stage} {row.tide_direction}" if row.tide_stage else "-"
+
+
 def format_table(spot: Spot, forecast: Forecast) -> str:
     lines = [
         f"{spot.name} ({spot.timezone})",
         _run_line("Marine ", forecast.model_run.marine),
         _run_line("Weather", forecast.model_run.weather),
+        _tide_line(forecast),
         "",
         (
             f"{'time':<16} {'surf m':>6} {'swell m':>7} {'per s':>5} {'dir':>4} {'comb m':>6} "
-            f"{'wind':>5} {'gust':>5} {'dir':>4} {'class':<14} {'rain%':>5}"
+            f"{'wind':>5} {'gust':>5} {'dir':>4} {'class':<14} {'rain%':>5} {'tide m':>6} {'tide':<12}"
         ),
     ]
     lines += [
@@ -54,11 +64,17 @@ def format_table(spot: Spot, forecast: Forecast) -> str:
         f"{_num(row.swell_period_s):>5} {_num(row.swell_direction_deg):>4} "
         f"{_num(row.combined_height_m, 1):>6} {_num(row.wind_speed_kmh):>5} "
         f"{_num(row.wind_gust_kmh):>5} {_num(row.wind_direction_deg):>4} "
-        f"{row.wind_class or '-':<14} {_num(row.precip_probability_pct):>5}"
+        f"{row.wind_class or '-':<14} {_num(row.precip_probability_pct):>5} "
+        f"{_num(row.tide_height_m, 1):>6} {_tide(row):<12}"
         + (f"  {row.verdict}: {row.reason}" if isinstance(row, ScoredRow) else "")
         for row in forecast.rows
     ]
-    return "\n".join([*lines, "", f"Source: {forecast.source}"])
+    lines += ["", f"Source: {forecast.source}"]
+    if forecast.tide.source:
+        lines.append(
+            f"Tides: {forecast.tide.source}; metres above {forecast.tide.datum}, not for navigation"
+        )
+    return "\n".join(lines)
 
 
 async def _fetch(spot: Spot, args: argparse.Namespace) -> Forecast:

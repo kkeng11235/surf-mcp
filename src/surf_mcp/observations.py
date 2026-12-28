@@ -9,7 +9,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from surf_mcp.forecast_log import open_log
+from surf_mcp.forecast_log import add_missing_columns, open_log
 from surf_mcp.models import LoggedForecast, MatchedObservation, Observation
 
 COLUMNS = tuple(Observation.model_fields)
@@ -21,6 +21,7 @@ def open_observations(path: Path) -> sqlite3.Connection:
     db.execute(
         f"CREATE TABLE IF NOT EXISTS observations ({', '.join(COLUMNS)}, PRIMARY KEY (spot, time))"
     )
+    add_missing_columns(db, "observations", COLUMNS)
     return db
 
 
@@ -31,7 +32,8 @@ def save(db: sqlite3.Connection, observation: Observation) -> bool:
     with db:
         replaced = delete(db, *key)
         db.execute(
-            f"INSERT INTO observations VALUES ({', '.join('?' * len(COLUMNS))})",
+            f"INSERT INTO observations ({', '.join(COLUMNS)}) "
+            f"VALUES ({', '.join('?' * len(COLUMNS))})",
             [values[name] for name in COLUMNS],
         )
     return replaced

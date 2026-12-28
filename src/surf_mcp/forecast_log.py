@@ -42,6 +42,9 @@ ROW_COLUMNS = (
     "wind_class",
     "precip_probability_pct",
     "weather_code",
+    "tide_height_m",
+    "tide_stage",
+    "tide_direction",
 )
 KEY_COLUMNS = ("spot", "time", "marine_model", "marine_run", "weather_model", "weather_run")
 COLUMNS = (*KEY_COLUMNS, "logged_at", *ROW_COLUMNS, "verdicts")
@@ -58,7 +61,25 @@ def open_log(path: Path) -> sqlite3.Connection:
         f"CREATE TABLE IF NOT EXISTS forecasts ({', '.join(COLUMNS)}, "
         f"PRIMARY KEY ({', '.join(KEY_COLUMNS)}))"
     )
+    add_missing_columns(db, "forecasts", COLUMNS)
     return db
+
+
+def add_missing_columns(db: sqlite3.Connection, table: str, columns: Iterable[str]) -> None:
+    """Bring a table made by an older version up to date. Its old rows get nulls."""
+    for name in columns:
+        if name in _columns(db, table):
+            continue
+        try:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {name}")
+        except sqlite3.OperationalError:
+            # The server and the forecast log may both be updating the same file.
+            if name not in _columns(db, table):
+                raise
+
+
+def _columns(db: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
 
 
 def save(
@@ -88,7 +109,9 @@ def save(
     before = db.total_changes
     with db:
         db.executemany(
-            f"INSERT OR IGNORE INTO forecasts VALUES ({', '.join('?' * len(COLUMNS))})", records
+            f"INSERT OR IGNORE INTO forecasts ({', '.join(COLUMNS)}) "
+            f"VALUES ({', '.join('?' * len(COLUMNS))})",
+            records,
         )
     return db.total_changes - before
 
