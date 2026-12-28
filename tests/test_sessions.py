@@ -80,7 +80,21 @@ def test_sessions_join_consecutive_hours_with_the_same_verdict():
     assert (first.surf_height_m.min, first.surf_height_m.max) == (0.7, 0.8)
     assert (first.wind_speed_max_kmh, first.wind_gust_max_kmh) == (8, 16)
     assert first.precip_probability_max_pct == 8
-    assert first.reason == "hour 7"
+    assert first.reason == (
+        "At 07:00: hour 7. Whole session: 0.7 to 0.8 m, wind 7 to 8 km/h, "
+        "gusts 14 to 16 km/h (strongest at 08:00)"
+    )
+    assert found[1].reason == "hour 9"  # one hour, so there is nothing to add
+
+
+def test_reason_shows_wind_that_builds_after_a_calm_start():
+    rows = day({h: Verdict.GOOD for h in range(7, 13)})
+    gusts = {7: 6, 8: 9, 9: 15, 10: 24, 11: 35, 12: 43}
+    rows = [r.model_copy(update={"wind_gust_kmh": gusts.get(r.time.hour)}) for r in rows]
+    (session,) = find_sessions(SPOT, rows)
+    assert "gusts 6 to 43 km/h (strongest at 12:00)" in session.reason
+    unknown = [r.model_copy(update={"wind_gust_kmh": None}) for r in rows]
+    assert "gusts" not in find_sessions(SPOT, unknown)[0].reason
 
 
 def test_ranking_order():

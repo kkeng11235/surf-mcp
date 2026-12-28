@@ -101,7 +101,7 @@ class Session(BaseModel):
     start: datetime
     end: datetime
     verdict: Verdict
-    reason: str  # for the first hour
+    reason: str  # for the first hour, then the range over the whole session
     surf_height_m: Range
     swell_period_s: Range
     wind_classes: list[WindClass]
