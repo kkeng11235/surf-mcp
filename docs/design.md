@@ -168,3 +168,4 @@ Steps are in `docs/deploy.md`.
 - 2026-12-23: Let the server store observations. It can now write to the log volume, but still not to its config or filesystem.
 - 2026-12-24: Rebuild the image nightly on the server, with a health check and rollback. Code and Python packages stay pinned, so a compromised new package release can't deploy itself.
 - 2026-12-28: Release the code under the MIT licence.
+- 2026-12-28: Run the tests and lint on every pull request, with GitHub Actions pinned to exact commits.
