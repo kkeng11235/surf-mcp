@@ -34,6 +34,7 @@ from surf_mcp.models import (
     SpotAdvisory,
     SpotInfo,
     SpotList,
+    TideTimes,
     WindClass,
     Window,
 )
@@ -48,8 +49,10 @@ from surf_mcp.sources.open_meteo import (
     WEATHER,
     OpenMeteo,
     UpstreamError,
+    localise,
 )
 from surf_mcp.spots import Spot, load_spots
+from surf_mcp.tides import TideError, events_on_days, tide_at
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 ObservedAt = Annotated[
@@ -82,6 +85,7 @@ def create_server(
             "Surf forecasts and rule-based verdicts from open wave and weather models. "
             "Report verdicts as given rather than re-scoring, and mention the model run time. "
             "Units: metres, seconds, km/h; directions are where swell or wind comes from. "
+            "Tide heights are above mean sea level and are not for navigation. "
             f"Rider profiles: {profile_list}."
         ),
         log_level="WARNING",
@@ -114,13 +118,30 @@ def create_server(
             str, Field(description=f"One of: {', '.join(WEATHER.models)}")
         ] = DEFAULT_WEATHER_MODEL,
     ) -> Forecast:
-        """Swell, wind and rain forecast for one spot, with no verdicts.
+        """Swell, wind, rain and tide forecast for one spot, with no verdicts.
 
         Use best_sessions to find out when it is worth surfing.
         """
         spot = _get(spots, "spot", spot_id)
         with _tool_errors():
             return await client.forecast(spot, days, step_hours, marine_model, weather_model)
+
+    @server.tool(annotations=READ_ONLY)
+    async def tide_times(spot_id: SpotId, days: Days = 3) -> TideTimes:
+        """High and low tides for one spot, in its local time. Not for navigation."""
+        spot = _get(spots, "spot", spot_id)
+        tz = ZoneInfo(spot.timezone)
+        now = client.now().astimezone(tz)
+        with _tool_errors():
+            table = await client.upcoming_tides(spot)
+        return TideTimes(
+            spot=spot_id,
+            generated_at=now,
+            model_run=localise(table.run, tz),
+            source=table.source,
+            datum=table.datum,
+            rows=events_on_days(table.events, tz, now.date(), days),
+        )
 
     @server.tool(annotations=READ_ONLY)
     async def best_sessions(
@@ -136,7 +157,8 @@ def create_server(
         """Rank upcoming daylight sessions for a rider profile, best first.
 
         Checks every configured spot unless spot_ids is given. No rows means nothing met
-        the profile's limits: verdict_hours for each spot shows why. Tides aren't considered.
+        the profile's limits: verdict_hours for each spot shows why.
+        A tide that doesn't suit the spot lowers a verdict, but never rules a session out.
         """
         rider = _get(profiles, "profile", profile)
         chosen = [_get(spots, "spot", id_) for id_ in dict.fromkeys(spot_ids or spots)]
@@ -151,7 +173,7 @@ def create_server(
             open_world_hint=False,
         )
     )
-    def log_observation(
+    async def log_observation(
         spot_id: SpotId,
         time: ObservedAt,
         surf_height_m: Annotated[
@@ -199,9 +221,21 @@ def create_server(
             notes=notes,
             logged_at=client.now().astimezone(observed_at.tzinfo),
         )
+        tide_note = None
+        try:
+            table = await client.tides(spots[spot_id], observed_at, observed_at)
+        except TideError as exc:
+            tide_note = f"tide unavailable: {exc}"
+        else:
+            if tide := tide_at(table.events, observed_at):
+                observation.tide_height_m = tide.height_m
+                observation.tide_stage = tide.stage
+                observation.tide_direction = tide.direction
+            else:
+                tide_note = "tide unavailable: no data for that time"
         with _storage(log) as db:
             replaced = observations.save(db, observation)
-        return SavedObservation(replaced=replaced, observation=observation)
+        return SavedObservation(replaced=replaced, observation=observation, tide_note=tide_note)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def list_observations(
@@ -260,6 +294,8 @@ def _spot_info(spot: Spot, client: OpenMeteo) -> SpotInfo:
         type=spot.type,
         facing_deg=spot.facing_deg,
         hazards=spot.hazards,
+        best_tide=spot.best_tide,
+        best_tide_source=spot.best_tide_source,
         advisories=[
             SpotAdvisory(reason=a.reason, effect=a.effect, until=a.until)
             for a in active_advisories(spot, today)
@@ -284,7 +320,7 @@ def _tool_errors() -> Iterator[None]:
     """Show expected failures to the caller; the SDK hides the text of any other exception."""
     try:
         yield
-    except (UpstreamError, ValueError) as exc:
+    except (UpstreamError, TideError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
 

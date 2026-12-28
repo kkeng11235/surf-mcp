@@ -10,8 +10,9 @@ Scraping surf-forecast sites through an AI fetch tool can return cached copies t
 
 ## What it does
 
-- `surf_forecast(spot, days)`: 3-hourly swell height, period and direction, wind speed, gusts and direction, an offshore/cross/onshore label for that spot, rain chance, and the model run time.
-- `best_sessions(profile, days, spots?)`: ranks upcoming sessions against a rider profile (e.g. an intermediate longboarder, or beginners learning).
+- `surf_forecast(spot, days)`: 3-hourly swell height, period and direction, wind speed, gusts and direction, an offshore/cross/onshore label for that spot, rain chance, tide height, stage and direction, and the model run time.
+- `tide_times(spot, days)`: high and low tides in the spot's local time.
+- `best_sessions(profile, days, spots?)`: ranks upcoming sessions against a rider profile (e.g. an intermediate longboarder, or beginners learning). A tide that doesn't suit the spot lowers a verdict, but never rules a session out.
 - `list_spots()`: the configured spots, with any active advisories (e.g. a shark warning closing a beach).
 - `log_observation(...)`, `list_observations()` and `delete_observation(...)`: record what the surf was really like, and compare it with earlier forecasts.
 
@@ -19,13 +20,16 @@ Scraping surf-forecast sites through an AI fetch tool can return cached copies t
 
 - [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api): swell and wave models (MeteoFrance MFWAM and GFS-Wave). Free for non-commercial use, no key needed.
 - [Open-Meteo Forecast API](https://open-meteo.com/en/docs): wind, gusts and precipitation.
-- Possibly later: NOAA GFS-Wave (WAVEWATCH III) direct, tides, and nearshore buoys.
+- Tides: sea level from the Marine API (MeteoFrance SMOC), from which high and low tides are worked out.
+- Possibly later: NOAA GFS-Wave (WAVEWATCH III) direct, and nearshore buoys.
+
+**Tides are not for navigation.** They come from a global model with limited accuracy near the coast. Heights are metres above mean sea level, not chart datum, so low tides are often negative and won't match a tide table. If tides can't be fetched, everything else still works and the response says so.
 
 Open-Meteo's free tier is **non-commercial only**. Publishing this in a paid or commercial app needs an Open-Meteo commercial plan or a different source. See `docs/design.md` → "Publishing".
 
 ## Configuration
 
-- `config/spots.example.yaml`: spot definitions (coordinates, beach facing, exposure, correction factor). Copy it to `config/spots.yaml` for your own spots; the real one is gitignored.
+- `config/spots.example.yaml`: spot definitions (coordinates, beach facing, exposure, best tide, correction factor). Copy it to `config/spots.yaml` for your own spots; the real one is gitignored.
 - `config/profiles.example.yaml`: rider profiles and their limits.
 
 ## Try it

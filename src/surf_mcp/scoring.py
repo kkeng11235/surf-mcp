@@ -14,7 +14,8 @@ from surf_mcp.models import (
     WindClass,
 )
 from surf_mcp.profiles import Profile
-from surf_mcp.spots import Advisory, Spot
+from surf_mcp.spots import ALL_STAGES, Advisory, Spot
+from surf_mcp.tides import TideEvent, TideStage
 
 GLASSY_BELOW_KMH = 5
 # Largest angle from straight offshore for each class; anything wider is onshore.
@@ -24,6 +25,8 @@ WIND_CLASS_MAX_ANGLE = (
     (100, WindClass.CROSS),
     (135, WindClass.CROSS_ONSHORE),
 )
+# A tide that doesn't suit the spot lowers a verdict one step, but never rules it out.
+WRONG_TIDE = {Verdict.GOOD: Verdict.OK, Verdict.OK: Verdict.MARGINAL}
 OFFSHORE_CLASSES = {WindClass.OFFSHORE, WindClass.CROSS_OFFSHORE}
 
 
@@ -78,9 +81,35 @@ def score(spot: Spot, profile: Profile, row: ForecastRow) -> tuple[Verdict, str]
 
     verdict, reason = _score_conditions(profile, row)
     notes = [f"caution: {advisory.reason}" for advisory in advisories]
-    if profile.weather.no_warnings and verdict in {Verdict.GOOD, Verdict.OK, Verdict.MARGINAL}:
-        notes.append("weather warnings not checked")
+    if verdict in {Verdict.GOOD, Verdict.OK, Verdict.MARGINAL}:
+        if row.tide_stage and row.tide_stage not in spot.best_tide:
+            verdict = WRONG_TIDE.get(verdict, verdict)
+        tide = _tide_reason(spot, row)
+        if tide:
+            notes.insert(0, tide)
+        if profile.weather.no_warnings:
+            notes.append("weather warnings not checked")
     return verdict, "; ".join([reason, *notes])
+
+
+def _tide_reason(spot: Spot, row: ForecastRow) -> str:
+    any_tide = set(spot.best_tide) == set(ALL_STAGES)
+    if row.tide_stage is None:
+        return "" if any_tide else "tide not checked"
+    tide = f"{row.tide_stage} tide"
+    if row.tide_stage is TideStage.MID:
+        tide += f", {row.tide_direction}" if row.tide_direction else ""
+    elif row.nearest_tide:
+        tide += f" {_clock(row.nearest_tide)}"
+    if any_tide:
+        return tide
+    if row.tide_stage in spot.best_tide:
+        return f"{tide}, suits {spot.name}"
+    return f"{tide}, but {spot.name} is better at {' or '.join(spot.best_tide)} tide"
+
+
+def _clock(event: TideEvent) -> str:
+    return f"{event.time.hour % 12 or 12}:{event.time:%M}{'am' if event.time.hour < 12 else 'pm'}"
 
 
 def _score_conditions(profile: Profile, row: ForecastRow) -> tuple[Verdict, str]:

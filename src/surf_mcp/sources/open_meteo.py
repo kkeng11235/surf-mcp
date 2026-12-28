@@ -15,23 +15,22 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from surf_mcp.models import Forecast, ForecastRow, GridCell, ModelRun, ModelRuns
+from surf_mcp.models import (
+    Forecast,
+    ForecastRow,
+    ModelRuns,
+    TideInfo,
+)
+from surf_mcp.runs import GridCell, ModelRun
 from surf_mcp.scoring import classify_wind, surf_height
+from surf_mcp.sources.open_meteo_api import OpenMeteoApi, UpstreamError, utc_now
+from surf_mcp.sources.open_meteo_tides import OpenMeteoTides
 from surf_mcp.spots import Point, Spot
+from surf_mcp.tides import TideError, TideProvider, TideTable, local_midnight, tide_at
 
 MAX_DAYS = 7
 DEFAULT_MARINE_MODEL = "meteofrance_wave"
 DEFAULT_WEATHER_MODEL = "ecmwf_ifs"
-
-# Upstream advises waiting this long after a run is published before assuming
-# that every server has it.
-SETTLE_TIME = timedelta(minutes=10)
-METADATA_TTL = timedelta(minutes=5)
-ATTEMPTS = 3
-
-
-class UpstreamError(RuntimeError):
-    """Open-Meteo failed or returned something unusable."""
 
 
 @dataclass(frozen=True)
@@ -76,20 +75,10 @@ WEATHER = Endpoint(
 
 
 @dataclass(frozen=True)
-class _Run:
-    initialised_at: datetime
-    available_at: datetime
-
-
-@dataclass(frozen=True)
 class _Series:
     run: ModelRun
     start: date
     values: dict[datetime, dict[str, Any]]  # UTC time -> ForecastRow fields
-
-
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def attribution(
@@ -104,10 +93,15 @@ def attribution(
 class OpenMeteo:
     """Fetches forecasts, caching each model and point until a new run or a new local day."""
 
-    def __init__(self, http: httpx.AsyncClient, now: Callable[[], datetime] = _utc_now) -> None:
-        self._http = http
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        now: Callable[[], datetime] = utc_now,
+        tides: TideProvider | None = None,
+    ) -> None:
+        self._api = OpenMeteoApi(http, now)
+        self._tides = tides or OpenMeteoTides(http, now)
         self.now = now
-        self._runs: dict[tuple[str, str], tuple[datetime, _Run]] = {}
         self._series: dict[tuple[str, str, float, float, str], _Series] = {}
         # One lock per cache key, so simultaneous requests share one upstream call.
         self._locks: defaultdict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -130,11 +124,13 @@ class OpenMeteo:
         if not 1 <= step_hours <= 24:
             raise ValueError("step_hours must be between 1 and 24")
 
-        marine, weather = await asyncio.gather(
+        marine, weather, tides = await asyncio.gather(
             self._get_series(MARINE, marine_model, spot.model_point, spot.timezone),
             self._get_series(WEATHER, weather_model, spot.location, spot.timezone),
+            self._try_tides(spot),
         )
         tz = ZoneInfo(spot.timezone)
+        tide_table = tides if isinstance(tides, TideTable) else None
         now = self.now()
         last_day = now.astimezone(tz).date() + timedelta(days=days - 1)
         rows = []
@@ -156,6 +152,7 @@ class OpenMeteo:
                     ),
                     **swell,
                     **(wind | {"precip_probability_pct": rain}),
+                    **_tide_fields(tide_table, time, tz),
                 )
             )
 
@@ -163,11 +160,34 @@ class OpenMeteo:
             spot=spot.id,
             generated_at=now.astimezone(tz),
             model_run=ModelRuns(
-                marine=_localise(marine.run, tz), weather=_localise(weather.run, tz)
+                marine=localise(marine.run, tz),
+                weather=localise(weather.run, tz),
+                tide=localise(tide_table.run, tz) if tide_table else None,
             ),
             source=attribution(marine_model, weather_model),
+            tide=TideInfo(datum=tide_table.datum, source=tide_table.source)
+            if tide_table
+            else TideInfo(note=f"tides unavailable: {tides}"),
             rows=rows,
         )
+
+    async def upcoming_tides(self, spot: Spot) -> TideTable:
+        """Tides for the longest forecast period, so that every request shares one fetch."""
+        tz = ZoneInfo(spot.timezone)
+        today = self.now().astimezone(tz).date()
+        end = today + timedelta(days=MAX_DAYS)
+        return await self.tides(spot, local_midnight(today, tz), local_midnight(end, tz))
+
+    async def tides(self, spot: Spot, start: datetime, end: datetime) -> TideTable:
+        point = spot.model_point
+        return await self._tides.tides(point.lat, point.lon, start, end)
+
+    async def _try_tides(self, spot: Spot) -> TideTable | TideError:
+        """Tides, or the reason there are none. A forecast is still useful without them."""
+        try:
+            return await self.upcoming_tides(spot)
+        except TideError as exc:
+            return exc
 
     async def _get_series(
         self, endpoint: Endpoint, model: str, point: Point, timezone: str
@@ -183,13 +203,13 @@ class OpenMeteo:
     ) -> _Series:
         # The run must be read before the data. The other way round, a run
         # published in between would label old data as new.
-        run = await self._get_run(endpoint, model)
+        run = await self._api.get_run(endpoint.host, model)
         start = self.now().astimezone(ZoneInfo(timezone)).date()
         cached = self._series.get(key)
         if cached and cached.start == start and cached.run.initialised_at == run.initialised_at:
             return cached
 
-        data = await self._get_json(
+        data = await self._api.get_json(
             endpoint.host + endpoint.path,
             {
                 "latitude": point.lat,
@@ -203,7 +223,7 @@ class OpenMeteo:
             },
         )
         fetched_at = self.now()
-        settling = fetched_at < run.available_at + SETTLE_TIME
+        settling = run.settling_at(fetched_at)
         try:
             series = _Series(
                 run=ModelRun(
@@ -228,50 +248,6 @@ class OpenMeteo:
             self._series[key] = series
         return series
 
-    async def _get_run(self, endpoint: Endpoint, model: str) -> _Run:
-        key = (endpoint.host, model)
-        async with self._locks[key]:
-            return await self._load_run(endpoint, model, key)
-
-    async def _load_run(self, endpoint: Endpoint, model: str, key: tuple) -> _Run:
-        cached = self._runs.get(key)
-        if cached and self.now() < cached[0] + METADATA_TTL:
-            return cached[1]
-        data = await self._get_json(f"{endpoint.host}/data/{model}/static/meta.json")
-        try:
-            run = _Run(
-                initialised_at=datetime.fromtimestamp(data["last_run_initialisation_time"], UTC),
-                available_at=datetime.fromtimestamp(data["last_run_availability_time"], UTC),
-            )
-        except (KeyError, TypeError) as exc:
-            raise UpstreamError(f"no model run time in {model} metadata") from exc
-        self._runs[key] = (self.now(), run)
-        return run
-
-    async def _get_json(self, url: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        """GET with retries for network errors and 5xx. Other errors, 429 included, fail at once."""
-        error = ""
-        for attempt in range(ATTEMPTS):
-            if attempt:
-                await asyncio.sleep(0.5 * attempt)
-            try:
-                response = await self._http.get(url, params=params)
-            except httpx.TransportError as exc:
-                error = type(exc).__name__
-                continue
-            if response.is_success:
-                try:
-                    data = response.json()
-                except ValueError as exc:
-                    raise UpstreamError(f"{url} did not return JSON") from exc
-                if not isinstance(data, dict):
-                    raise UpstreamError(f"{url} did not return a JSON object")
-                return data
-            error = f"HTTP {response.status_code}: {response.text[:200]}"
-            if response.status_code < 500:
-                break
-        raise UpstreamError(f"{url} failed: {error}")
-
 
 def _parse_hourly(endpoint: Endpoint, hourly: dict[str, list[Any]]) -> dict[datetime, dict]:
     times = [datetime.fromtimestamp(t, UTC) for t in hourly["time"]]
@@ -291,7 +267,20 @@ def _max_until_next_row(
     return max((c for c in chances if c is not None), default=None)
 
 
-def _localise(run: ModelRun, tz: ZoneInfo) -> ModelRun:
+def _tide_fields(table: TideTable | None, time: datetime, tz: ZoneInfo) -> dict[str, Any]:
+    tide = tide_at(table.events, time) if table else None
+    if tide is None:
+        return {}
+    nearest = tide.nearest.model_copy(update={"time": tide.nearest.time.astimezone(tz)})
+    return {
+        "tide_height_m": tide.height_m,
+        "tide_stage": tide.stage,
+        "tide_direction": tide.direction,
+        "nearest_tide": nearest,
+    }
+
+
+def localise(run: ModelRun, tz: ZoneInfo) -> ModelRun:
     return run.model_copy(
         update={
             name: getattr(run, name).astimezone(tz)

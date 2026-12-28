@@ -25,7 +25,7 @@ Claude's cloud sandbox only reaches an allowlist of hosts, and `marine-api.open-
 | Swell height, period, direction; wind-wave; combined wave | Open-Meteo Marine API | Default `meteofrance_wave` (about 8 km, 3-hourly, new run every 12 h); alternative `ncep_gfswave025` (about 25 km, hourly, every 6 h). The ECMWF wave models (`ecmwf_wam`, `ecmwf_wam025`) returned combined height only, no swell, when checked on 2026-12-22. Free, non-commercial. |
 | Wind speed, gusts, direction; precipitation probability; weather code | Open-Meteo Forecast API | Default `ecmwf_ifs` (hourly, new run every 6 h). GFS and ICON also cover NZ. |
 | Model run time | Open-Meteo metadata API: `/data/<model>/static/meta.json` on the same host as the forecast | Must be surfaced in every response. See "Model run time". |
-| Tides (later) | TBD: LINZ tide predictions for NZ; WorldTides or similar for elsewhere | Check licensing. |
+| Tides | Open-Meteo Marine API, `sea_level_height_msl` from `meteofrance_currents` (MeteoFrance SMOC, about 8 km, hourly, new run every 24 h) | High and low tides are worked out from it. See "Tides". |
 | Raw WW3 (later, optional) | NOAA NOMADS GFS-Wave GRIB | Fallback / cross-check if Open-Meteo is down. Heavier. |
 
 Open questions:
@@ -54,6 +54,7 @@ Each spot in `config/spots.yaml`:
 - `swell_window`: `[min_deg, max_deg]` of swell directions that reach the break; outside it, height is multiplied by `out_of_window_factor`. The window runs clockwise from min to max, so it may cross north (e.g. `[300, 60]`).
 - `out_of_window_factor`: default 0.3, a starting guess to tune from sessions.
 - `size_factor`: multiplier from model height to typical breaking height (starts at 1.0, tuned from sessions).
+- `best_tide`: tide stages that suit the break (`low`, `mid`, `high`). All three, the default, means tide doesn't matter. `best_tide_source` says where that came from.
 - `type`: beach / reef / point; `hazards`: free text (rips, rocks).
 - `advisories[]`: optional, with `from`, `until` (nullable), `reason`, `effect: closed|caution`. Closed spots are excluded from recommendations but still listed.
 
@@ -66,6 +67,17 @@ Angle between wind-from direction and offshore direction (`facing_deg + 180`):
 - > 100° to 135° → cross-onshore
 - > 135° → onshore
 - speed < 5 km/h → glassy, whatever the direction
+
+## Tides
+
+`tides.py` has no surf logic, so it can be reused elsewhere. Sources implement its `TideProvider` interface.
+
+- High and low tides are found in the hourly sea level, with a parabola through each peak to place it between samples. Turning points less than 3 hours apart are treated as ripples.
+- Between them, height follows a cosine curve. The tide is `low` in the bottom third of that range, `mid` in the middle third and `high` in the top third.
+- Heights are above mean sea level and include some weather effects. They are not for navigation.
+- Each fetch covers at least 13 hours either side of the period, and is cached until the next model run.
+- If tides can't be fetched, the tide fields are null, a note says why, and no verdict changes. After a 429, no tide requests are sent until `Retry-After` has passed.
+- Checked against Surfline's Ngawi times for 28 and 29 December 2026: the model was 2 to 11 minutes later at Windies. Other spots haven't been checked.
 
 ## Scoring
 
@@ -88,6 +100,8 @@ Each verdict has a one-line reason. The first match wins:
 7. `ok`: height above `ideal_max`, up to `hard_max`.
 8. `good`: everything within limits.
 
+After these rules, a tide stage that isn't in the spot's `best_tide` turns `good` into `ok`, and `ok` into `marginal`. It never rules a session out, and a good tide never raises a verdict.
+
 If swell or wind data is missing, the verdict is `no_data` (unless the spot is closed). Unknown rain chance counts as failing a rain limit. Caution advisories are added to the reason. For profiles with `no_warnings`, the reason says warnings weren't checked.
 
 Class limits use mean wind speed. `gust_max` applies to gusts from any direction; if it is set and gust data is missing, the verdict is `no_data`. The example values (45 and 30 km/h) are guesses to tune.
@@ -100,7 +114,7 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 - A session is a run of consecutive hours at one spot with the same verdict: `good`, `ok` or `marginal`.
 - Ranking: best verdict, then the sooner day (forecasts are more certain), then the longer session, then the earlier start.
 - A spot closed for the whole period is listed with the reason and not fetched. If one spot's forecast fails, it is listed as an error and the others are still ranked.
-- Tides aren't considered.
+- Verdicts include the tide, so a session can split in two when the tide stops suiting the spot.
 
 ## Forecast log
 
@@ -115,13 +129,15 @@ An optional container saves forecasts to SQLite for milestone 5.
 
 - Height is the wave face in metres. The tool description gives a fixed scale for body heights ("waist high" is 1.0 m), and the original words go in `notes`.
 - Beach checks count as well as surfs, because wrong "good" and "skip" verdicts both matter.
+- The tide at that time is saved too, or a note is returned if it isn't available.
 - Each observation is compared with the last forecast logged before it for the nearest hour, for each wave model.
 - Expect few observations. Look for errors shared by all spots first, and only change one spot's `size_factor` once it has about 10 observations that mostly agree.
 
 ## Tools
 
 - `list_spots(region?)` → spots with facing, type, and active advisories. Region matching ignores case and macrons. No forecast is involved, so `spot` and `model_run` are null.
-- `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, surf height (as scored), wind speed/gust/dir, wind class, precip probability (highest hourly value until the next row), plus `generated_at`, `source`, and `model_run` for each of marine and weather (model, run time, fetch time, grid cell, `settling`).
+- `surf_forecast(spot_id, days=3, step_hours=3, marine_model="meteofrance_wave", weather_model="ecmwf_ifs")` → rows: time, swell height/period/dir, wind-wave height, combined height, surf height (as scored), wind speed/gust/dir, wind class, precip probability (highest hourly value until the next row), tide height, stage and direction, plus `generated_at`, `source`, and `model_run` for each of marine, weather and tide (model, run time, fetch time, grid cell, `settling`).
+- `tide_times(spot_id, days=3)` → high and low tides in local time, with heights, datum, source and `model_run`.
 - `best_sessions(profile, days=7, spot_ids?, window="dawn|am|pm|any", limit=10)` → ranked sessions with verdicts and reasons, `model_run` by spot, and for each spot the hours of each verdict, so an empty result is explained.
 - `log_observation(spot_id, time, surf_height_m, wind_class?, profile?, verdict?, surfed, notes)` → the saved entry, and whether it replaced one.
 - `list_observations(spot_id?, limit=20)` → observations with the earlier forecast from each wave model and its height error.
@@ -169,3 +185,5 @@ Steps are in `docs/deploy.md`.
 - 2026-12-24: Rebuild the image nightly on the server, with a health check and rollback. Code and Python packages stay pinned, so a compromised new package release can't deploy itself.
 - 2026-12-28: Release the code under the MIT licence.
 - 2026-12-28: Run the tests and lint on every pull request, with GitHub Actions pinned to exact commits.
+- 2026-12-28: Use Open-Meteo for tides. MetService's API terms (3 December 2026, clause 4.6) don't allow its data to be put into an AI model without written consent, which is what an MCP server does.
+- 2026-12-28: Tide only lowers a verdict, by one step. `best_tide` values are starting points to tune from sessions.
