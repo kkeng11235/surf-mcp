@@ -17,6 +17,8 @@ dist/
 build/
 *.egg-info/
 
-# Personal editor and Claude Code settings
+# Personal editor and Claude Code files
+CLAUDE.md
+docs/claude-project-instructions.md
 .vscode/
 .claude/settings.local.json
