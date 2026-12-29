@@ -112,6 +112,7 @@ Class limits use mean wind speed. `gust_max` applies to gusts from any direction
 
 - Windows: `dawn` is the first 3 daylight hours, `am` is daylight before noon, `pm` is daylight from noon, `any` is all daylight.
 - A session is a run of consecutive hours at one spot with the same verdict: `good`, `ok` or `marginal`.
+- The reason describes the first hour, then the range of surf height, wind and gusts over the whole session, so a calm start can't hide wind that builds later.
 - Ranking: best verdict, then the sooner day (forecasts are more certain), then the longer session, then the earlier start.
 - A spot closed for the whole period is listed with the reason and not fetched. If one spot's forecast fails, it is listed as an error and the others are still ranked.
 - Verdicts include the tide, so a session can split in two when the tide stops suiting the spot.

@@ -68,7 +68,7 @@ def _session(spot: Spot, rows: list[ScoredRow]) -> Session:
         start=rows[0].time,
         end=rows[-1].time + HOUR,
         verdict=rows[0].verdict,
-        reason=rows[0].reason,
+        reason=_reason(rows),
         surf_height_m=Range(min=min(heights), max=max(heights)),
         swell_period_s=Range(min=min(periods), max=max(periods)),
         wind_classes=list(dict.fromkeys(r.wind_class for r in rows)),
@@ -80,6 +80,30 @@ def _session(spot: Spot, rows: list[ScoredRow]) -> Session:
         ),
         tide_stages=list(dict.fromkeys(r.tide_stage for r in rows if r.tide_stage)),
     )
+
+
+def _reason(rows: list[ScoredRow]) -> str:
+    """Why the session got its verdict, and how conditions change if it lasts over an hour."""
+    if len(rows) == 1:
+        return rows[0].reason
+    speeds = [r.wind_speed_kmh for r in rows]
+    parts = [
+        f"{_span([r.surf_height_m for r in rows], 1)} m",
+        f"wind {_span(speeds)} km/h",
+    ]
+    gusts = [r for r in rows if r.wind_gust_kmh is not None]
+    if gusts:
+        strongest = max(gusts, key=lambda r: r.wind_gust_kmh)
+        parts.append(
+            f"gusts {_span([r.wind_gust_kmh for r in gusts])} km/h "
+            f"(strongest at {strongest.time:%H:%M})"
+        )
+    return f"At {rows[0].time:%H:%M}: {rows[0].reason}. Whole session: {', '.join(parts)}"
+
+
+def _span(values: list[float], digits: int = 0) -> str:
+    low, high = f"{min(values):.{digits}f}", f"{max(values):.{digits}f}"
+    return low if low == high else f"{low} to {high}"
 
 
 def rank(sessions: Sequence[Session]) -> list[Session]:
